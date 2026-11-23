@@ -108,7 +108,13 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 		}
 		return g.loadLegacy()
 	}, task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})
-	g.scheduler.Add("gateway-monitor", "@every 5s", manager.MonitorTick, task.Config{Policy: task.PolicySkip, Timeout: 30 * time.Second, SuppressSuccessLog: true})
+	g.scheduler.Add("gateway-monitor", "@every 5s", func(ctx context.Context) error {
+		err := manager.MonitorTick(ctx)
+		if err != nil {
+			task.Logger(ctx).Error("gateway monitor tick failed", "error", err.Error())
+		}
+		return err
+	}, task.Config{Policy: task.PolicySkip, Timeout: 30 * time.Second, SuppressSuccessLog: true})
 	g.scheduler.Add("gateway-log-retention", "@every 24h", func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err

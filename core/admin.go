@@ -1,14 +1,14 @@
 package gateway
 
 import (
-	"github.com/api-go/cast"
-	"github.com/api-go/encoding"
-	gohttp "github.com/api-go/http"
-	"github.com/api-go/safe"
 	"crypto/subtle"
 	"embed"
 	"errors"
 	"fmt"
+	"github.com/api-go/cast"
+	"github.com/api-go/encoding"
+	gohttp "github.com/api-go/http"
+	"github.com/api-go/safe"
 	"golang.org/x/crypto/bcrypt"
 	"io"
 	"io/fs"
@@ -286,6 +286,9 @@ func (m *Manager) AdminHandler() http.Handler {
 			return
 		case "/api/upstream-test":
 			m.handleUpstreamTest(writer, request)
+			return
+		case "/api/monitor-test":
+			m.handleMonitorTest(writer, request)
 			return
 		case "/api/preview":
 			m.handlePreview(writer, request)
