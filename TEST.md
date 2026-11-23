@@ -1,5 +1,13 @@
 # Gateway 验证报告
 
+## v1.5.30 健康检查配置验证（2026-11-23）
+
+- 管理接口验证 `/healthz` 返回 200、302、401、403、404、503；仅 404 会额外探测首页。测试接口不保存草稿。发布后定时检查遇到 404 直接记失败。
+- Chromium 使用隔离 Gateway 和上游完成 25 项管理台验收，无页面错误。覆盖新建 Host 的探测路径和状态预填、404 与首页结果展示、明确采用后才写入表单。
+- `GOWORK=off go test -v ./...`、`GOWORK=off go test -bench=. ./...` 通过。Apple M3 Max 上现有 `BenchmarkMonitorCheck` 为 6.56 ms/op。
+
+- 发布依赖使用正式版本，无本地 replace。Redis v1.5.26 下共享租约、小时计数和原子环形历史的集成测试通过。仓库无 `ai/tools/getExports`，使用 `GOWORK=off go doc -all ./core` 核对公开 API，本次新增管理台监控测试端点。
+
 ## v1.5.25 发布验证（2026-11-02）
 
 - 依赖审计：全部 apigo 直接及间接依赖与 .profile 正式版本一致，无 replace；GOWORK=off。dev1 使用 Go 1.26.8、3 CPU / 3 GiB，以及独立无外网 Redis 7.4.2 网络空间。

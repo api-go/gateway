@@ -1,6 +1,8 @@
 package gateway_test
 
 import (
+	"context"
+	"fmt"
 	"github.com/api-go/cast"
 	goCrypto "github.com/api-go/crypto"
 	"github.com/api-go/encoding"
@@ -11,8 +13,6 @@ import (
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
 	"github.com/api-go/timer"
-	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -356,8 +356,9 @@ func TestMonitorCorruptHistoryDoesNotBlockOtherHosts(t *testing.T) {
 	if err := file.Write(path, "invalid-json"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.MonitorTick(context.Background()); err == nil {
-		t.Fatal("corrupt history was silently accepted")
+	if err := m.MonitorTick(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), `monitor host "broken": read history: invalid monitor history JSON`) {
+		t.Fatalf("missing host and cause in monitor error: %v", err)
 	}
 	if requests.Load() != 1 {
 		t.Fatal("healthy Host was blocked")
@@ -369,6 +370,58 @@ func TestMonitorCorruptHistoryDoesNotBlockOtherHosts(t *testing.T) {
 	status, err := m.MonitorStatuses()
 	if err != nil || !status[first.ID].HistoryError || status[second.ID].Last == nil {
 		t.Fatal("history failure isolation", status, err)
+	}
+}
+
+func TestDraftMonitorTestOffersRootOnlyForMissingHealthEndpoint(t *testing.T) {
+	m, _, _ := manager(t)
+	var rootRequests atomic.Int32
+	var healthStatus atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(int(healthStatus.Load()))
+			return
+		}
+		rootRequests.Add(1)
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer backend.Close()
+	host := baseHost()
+	host.Proxies = []service.ProxyRule{{Path: "/*", To: backend.URL}}
+	host.Monitor = gateway.MonitorConfig{Configured: true, Enabled: true, Path: "/healthz", ExpectedStatus: http.StatusOK}
+	handler := m.AdminHandler()
+	cookie, csrf := login(t, handler, "admin", "gateway-test-password")
+
+	for _, status := range []int{200, 302, 401, 403, 404, 503} {
+		healthStatus.Store(int32(status))
+		response := adminRequest(t, handler, "/api/monitor-test", map[string]any{"host": host}, cookie, csrf)
+		if response.Code != 200 {
+			t.Fatalf("status %d: %d %s", status, response.Code, response.Body.String())
+		}
+		result, err := cast.FromJSON[map[string][]gateway.MonitorDomainResult](response.Body.Bytes())
+		if err != nil || len(result["check"]) != 1 || result["check"][0].Status != status || result["check"][0].OK != (status == 200) {
+			t.Fatalf("status %d: %v %v", status, result, err)
+		}
+		fallback := result["fallback"]
+		if status == http.StatusNotFound {
+			if len(fallback) != 1 || fallback[0].Status != http.StatusFound || !fallback[0].OK {
+				t.Fatalf("missing root fallback: %v", result)
+			}
+		} else if len(fallback) != 0 {
+			t.Fatalf("status %d triggered fallback: %v", status, result)
+		}
+	}
+	if len(m.Hosts()) != 0 {
+		t.Fatal("monitor test saved the draft")
+	}
+	healthStatus.Store(http.StatusNotFound)
+	savePublish(t, m, host, 0)
+	if err := m.MonitorTick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	samples, err := m.MonitorHistory(host.ID)
+	if err != nil || len(samples) != 1 || samples[0].OK || samples[0].Status != http.StatusNotFound || rootRequests.Load() != 1 {
+		t.Fatalf("scheduled monitor did not retain the health path: %v, %v; root requests %d", samples, err, rootRequests.Load())
 	}
 }
 

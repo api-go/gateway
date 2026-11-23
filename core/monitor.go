@@ -1,15 +1,15 @@
 package gateway
 
 import (
-	"github.com/api-go/cast"
-	goCrypto "github.com/api-go/crypto"
-	"github.com/api-go/file"
-	"github.com/api-go/safe"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/api-go/cast"
+	goCrypto "github.com/api-go/crypto"
+	"github.com/api-go/file"
+	"github.com/api-go/safe"
 	"maps"
 	"net/http"
 	"net/url"
@@ -254,6 +254,59 @@ func (m *Manager) probeMonitor(ctx context.Context, host Host) MonitorSample {
 	}
 	return sample
 }
+
+func (m *Manager) handleMonitorTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var input editInput
+	if err := readJSON(w, r, &input); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	host := input.Host
+	if err := validateHost(host); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	m.mu.Lock()
+	err := m.loadLocked()
+	previous := m.state.Hosts[host.ID].Draft
+	m.mu.Unlock()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "暂时无法读取已保存的监控配置"})
+		return
+	}
+	if err := m.prepareMonitorSecrets(&host, previous); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	check := m.probeMonitor(ctx, host)
+	result := map[string]any{"check": check.Domains}
+	// A Host has one monitor path. Offer a replacement only when every
+	// checked domain confirms that the default health endpoint is missing.
+	if host.Monitor.URL == "" && host.Monitor.SealedHeaders == "" && host.Monitor.Path == "/healthz" &&
+		host.Monitor.ExpectedStatus == http.StatusOK && len(check.Domains) > 0 {
+		missing := true
+		for _, domain := range check.Domains {
+			if domain.Status != http.StatusNotFound || domain.Failure != "http_status" {
+				missing = false
+				break
+			}
+		}
+		if missing {
+			host.Monitor.Path = "/"
+			host.Monitor.ExpectedStatus = 0
+			result["fallback"] = m.probeMonitor(ctx, host).Domains
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (m *Manager) historyKey(id string) string {
 	return m.config.Prefix + ":monitor-history:" + goCrypto.SHA256ToHex([]byte(id))
 }
@@ -544,7 +597,7 @@ func (m *Manager) MonitorTick(ctx context.Context) error {
 		if err != nil {
 			errorMu.Lock()
 			if first == nil {
-				first = err
+				first = fmt.Errorf("monitor host %q: read history: %w", id, err)
 			}
 			errorMu.Unlock()
 			continue
@@ -583,7 +636,7 @@ func (m *Manager) MonitorTick(ctx context.Context) error {
 			if err != nil && !errors.Is(err, errMonitorBusy) {
 				errorMu.Lock()
 				if first == nil {
-					first = err
+					first = fmt.Errorf("monitor host %q: run check: %w", id, err)
 				}
 				errorMu.Unlock()
 			}

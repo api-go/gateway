@@ -1,15 +1,51 @@
 'use strict';
 let alertChannels=[],alertRevision=0,editingAlert=null,alertHosts=[];
+let monitorTestGeneration=0;
 function monitorTime(value){const parsed=new Date(value);return Number.isNaN(parsed.getTime())?String(value):parsed.toLocaleString()}
 function monitorDiffValue(value){const result=clone(value);if(result.headers)result.headers=Object.fromEntries(Object.keys(result.headers).map(name=>[name,'已填写（加密保存）']));return result}
 function monitorFailureLabel(sample){return {service_unregistered:'未注册服务',service_offline:'服务离线',registry_unavailable:'注册中心不可用',timeout:'请求超时',dns_error:'域名解析失败',tls_error:'TLS 校验失败',response_incomplete:'响应不完整',connection_failed:'无法访问',route_unmatched:'未匹配代理',configuration_error:'配置错误',unauthorized:'需要认证',forbidden:'访问被拒绝',server_error:'上游服务错误',http_status:'状态不符',response_mismatch:'内容检查失败',script_error:'检查脚本异常',script_rejected:'响应检查失败'}[sample?.failure]||'检查失败'}
 function renderTestColumns(tests){const config=tests?`<span class="badge ${tests.configurationOK?'good':'bad'}" title="${esc(tests.configurationError||'配置校验通过')}">${tests.configurationOK?'通过':'配置错误'}</span>`:'<span class="badge">未检查</span>';const last=tests?.last;const upstream=tests?.historyError?'<span class="badge bad">记录不可用</span>':tests?.stale?'<span class="badge warn">检查已过期</span>':last?`<span class="badge ${last.oK||last.ok?'good':'bad'}" title="${esc(monitorTime(last.time)+' · '+(last.source==='manual'?'手动测试':'自动监控')+' · '+last.reason)}">${last.oK||last.ok?'通过':monitorFailureLabel(last)}${last.status?' · '+last.status:''}</span>`:`<span class="badge">${tests?.monitoring?'等待检查':'未测试'}</span>`;return `<td>${config}</td><td>${upstream}</td>`}
 async function showRegistry(){const services=await api('registry');$('registryRows').innerHTML=services.flatMap(service=>service.nodes.map((node,index)=>`<tr><td>${index?'':`<strong>${esc(service.name)}</strong>${service.self?'<span class="badge">网关自身</span>':''}`}</td><td>${index?'':`<span class="badge" title="注册记录不含协议；此处为网关调用协议">${esc(service.protocol||'H2C')}${service.protocolConfigured?'':'（默认）'}</span>`}</td><td><code>${esc(node.address)}</code></td><td>${node.weight}</td><td><span class="badge ${node.alive?'good':'bad'}">${node.alive?'在线':'心跳已过期'}</span></td></tr>`)).join('')||'<tr><td colspan="5">注册中心尚无原生服务节点，或未配置注册中心。</td></tr>'}
 $('refreshRegistry').onclick=()=>run(showRegistry);
-function fillMonitorEditor(host){const value=host.monitor||{};$('monitorEnabled').checked=value.configured?!!value.enabled:true;$('monitorURL').value=value.url||'';$('monitorDomain').value=value.domain||'';$('monitorPath').value=value.path||'/';$('monitorInterval').value=value.intervalSeconds||60;$('monitorExpectedStatus').value=value.expectedStatus||0;$('monitorBodyContains').value=value.bodyContains||'';$('monitorCheckScript').value=value.checkScript||'';$('monitorHeaders').value='';$('monitorHeaderHint').textContent=value.hasHeaders?'已加密保存请求 Header，留空保留，填写 {} 清除。':'尚未保存认证 Header。';}
+function fillMonitorEditor(host){const value=host.monitor||{};$('monitorEnabled').checked=value.configured?!!value.enabled:true;$('monitorURL').value=value.url||'';$('monitorDomain').value=value.domain||'';$('monitorPath').value=value.path||'/';$('monitorInterval').value=value.intervalSeconds||60;$('monitorExpectedStatus').value=value.expectedStatus||0;$('monitorBodyContains').value=value.bodyContains||'';$('monitorCheckScript').value=value.checkScript||'';$('monitorHeaders').value='';$('monitorHeaderHint').textContent=value.hasHeaders?'已加密保存请求 Header，留空保留，填写 {} 清除。':'尚未保存认证 Header。';monitorTestGeneration++;$('testMonitor').disabled=false;$('monitorTestResult').classList.add('hidden');$('useMonitorRoot').classList.add('hidden');}
 
 function jsonObject(value,label){let data;try{data=JSON.parse(value)}catch{throw Error(label+' 必须是 JSON 对象')}if(!data||Array.isArray(data)||typeof data!=='object'||Object.values(data).some(v=>typeof v!=='string'))throw Error(label+' 必须是字符串键值对象');return data}
 function collectMonitorEditor(){const value={configured:true,enabled:$('monitorEnabled').checked,url:$('monitorURL').value.trim(),domain:$('monitorDomain').value.trim(),path:$('monitorPath').value.trim()||'/',intervalSeconds:Number($('monitorInterval').value),expectedStatus:Number($('monitorExpectedStatus').value),bodyContains:$('monitorBodyContains').value,checkScript:$('monitorCheckScript').value.trim()};if($('monitorHeaders').value.trim())value.headers=jsonObject($('monitorHeaders').value,'监控 Header');return value}
+async function testMonitorSettings(){
+ const host=collectHost();
+ const tested=JSON.stringify(host);
+ const generation=++monitorTestGeneration;
+ const button=$('testMonitor'), useRoot=$('useMonitorRoot');
+ const show=(state,title,detail)=>setTestResult('monitorTestResult',state,title,detail);
+ const describe=(path,checks)=>checks.map(check=>`${path} · ${check.domain} · ${check.status?'HTTP '+check.status:'未收到 HTTP 响应'} · ${check.reason}`).join('\n');
+ button.disabled=true;
+ useRoot.classList.add('hidden');
+ show('pending','正在测试监控…');
+ try {
+  const result=await api('monitor-test',{host});
+  if(generation!==monitorTestGeneration)return;
+  if(JSON.stringify(collectHost())!==tested){show('pending','配置已修改，请重新测试');return}
+  const passed=result.check.every(check=>check.oK||check.ok);
+  const detail=[describe(host.monitor.url||host.monitor.path,result.check)];
+  if(result.fallback)detail.push(describe('/',result.fallback));
+  show(passed?'success':'error',passed?'监控测试通过':'监控测试未通过',detail.join('\n'));
+  if(result.fallback?.length&&result.fallback.every(check=>check.oK||check.ok)){
+   useRoot.classList.remove('hidden');
+   useRoot.onclick=()=>run(()=>{
+    useRoot.classList.add('hidden');
+    if(generation!==monitorTestGeneration||JSON.stringify(collectHost())!==tested){show('pending','配置已修改，请重新测试');return}
+    $('monitorPath').value='/';
+    $('monitorExpectedStatus').value=0;
+    show('success','已在表单采用 /，发布后生效',describe('/',result.fallback));
+   });
+  }
+ }catch(error){
+  if(generation===monitorTestGeneration)show('error','监控测试未完成',error.message);
+ }finally{
+  if(generation===monitorTestGeneration)button.disabled=false;
+ }
+}
+$('testMonitor').onclick=()=>run(testMonitorSettings);
 async function showMonitor(){const selected=$('monitorHost').value;const [entries,result]=await Promise.all([api('hosts'),api('alerts')]);alertChannels=result.channels;alertRevision=result.revision;$('monitorHost').innerHTML=entries.map(record=>`<option value="${esc(record.draft.id)}">${esc(record.draft.domains[0])} → ${esc((record.current?.proxies||record.draft.proxies||[]).map(rule=>rule.to||rule.toApp||'').join(', ')||'自定义地址')}${record.current&&(!record.current.monitor?.configured||record.current.monitor.enabled)?'':'（监控未启用）'}</option>`).join('');if(entries.some(record=>record.draft.id===selected))$('monitorHost').value=selected;renderAlerts();await showMonitorMatrix(true);await showMonitorHistory()}
 let monitorMatrix=[],monitorSelectedPeriod=null;
 async function showMonitorMatrix(scrollEnd=false){monitorMatrix=await api('monitor-matrix');renderMonitorMatrix();if(scrollEnd)scrollMonitorToLatest()}
