@@ -1,5 +1,12 @@
 # Gateway 验证报告
 
+## v1.5.32 新建 Host 监控验证（2026-11-27）
+
+- Chrome 隔离夹具通过 26 项验收，覆盖新建 Host 首次保存自动采用已验证的首页、表单与草稿路径一致、手动探测和既有 Host 发布流程。
+- `TestGatewayHealthHost` 验证指定 Host 的本机探针仍受 ACL 管理、业务 Host 转发同名路径及旧路径返回 404。
+- `GOWORK=off` 下独立构建、全量测试和基准测试通过，使用正式 Discover v1.5.25 与 Service v1.5.58。Apple M3 Max 上 `BenchmarkMonitorCheck` 为 5.78 ms/op。
+- `ai/tools/getExports` 不可用，以 `GOWORK=off go doc ./core Config` 与源码核对公开探针配置。
+
 ## v1.5.31 本机健康检查验证（2026-11-27）
 
 - `TestGatewayHealthHost` 覆盖探针 Host 的 ACL 拒绝和放行、本机应答优先于代理、不支持的方法、未匹配 Host、业务 Host 的同名上游路径和旧路径返回 404。

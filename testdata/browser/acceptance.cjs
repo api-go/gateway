@@ -33,6 +33,18 @@ const {chromium}=require(process.env.GATEWAY_PLAYWRIGHT||'playwright');
  assert.equal(await page.locator('#monitorPath').inputValue(),'/');
  assert.equal(await page.locator('#monitorExpectedStatus').inputValue(),'0');
  assert.deepEqual(await(await page.request.get(admin+'/api/hosts')).json(),[]);
+ await fill('#monitorPath','/healthz');await fill('#monitorExpectedStatus',200);
+ const autoDraft=await action('#saveDraft','draft');
+ assert.equal(autoDraft.draft.monitor.path,'/');
+ assert.equal(autoDraft.draft.monitor.expectedStatus||0,0);
+ await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('监控路径已采用 /'));
+ assert.equal(await page.locator('#monitorPath').inputValue(),'/');
+ await page.evaluate(async({id,revision})=>{
+  await api('delete',{host:{id},revision});
+  await api('purge',{host:{id},revision:revision+1});
+ },{id:autoDraft.draft.id,revision:autoDraft.revision});
+ await page.evaluate(()=>refreshHosts());
+ pass('新建 Host 首次保存自动采用验证通过的首页');
  await page.locator('#closeEditor').click();await page.locator('#newHost').click();
  await fill('#hostDomains','browser.test');await page.locator('#forceHTTPS').uncheck();
  pass('新建监控默认值、404 回退探测及显式采用');

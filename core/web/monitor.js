@@ -11,6 +11,21 @@ function fillMonitorEditor(host){const value=host.monitor||{};$('monitorEnabled'
 
 function jsonObject(value,label){let data;try{data=JSON.parse(value)}catch{throw Error(label+' 必须是 JSON 对象')}if(!data||Array.isArray(data)||typeof data!=='object'||Object.values(data).some(v=>typeof v!=='string'))throw Error(label+' 必须是字符串键值对象');return data}
 function collectMonitorEditor(){const value={configured:true,enabled:$('monitorEnabled').checked,url:$('monitorURL').value.trim(),domain:$('monitorDomain').value.trim(),path:$('monitorPath').value.trim()||'/',intervalSeconds:Number($('monitorInterval').value),expectedStatus:Number($('monitorExpectedStatus').value),bodyContains:$('monitorBodyContains').value,checkScript:$('monitorCheckScript').value.trim()};if($('monitorHeaders').value.trim())value.headers=jsonObject($('monitorHeaders').value,'监控 Header');return value}
+async function resolveNewHostMonitor(host){
+ const monitor=host.monitor;
+ if(!host.enabled||!host.proxies.length||!monitor.enabled||monitor.path!=='/healthz'||monitor.expectedStatus!==200||
+    monitor.url||monitor.domain||monitor.headers||monitor.bodyContains||monitor.checkScript)return false;
+ let result;
+ try {
+  result=await api('monitor-test',{host});
+ }catch{
+  return false;
+ }
+ if(!result.fallback?.length||!result.fallback.every(check=>check.oK||check.ok))return false;
+ monitor.path='/';
+ monitor.expectedStatus=0;
+ return true;
+}
 async function testMonitorSettings(){
  const host=collectHost();
  const tested=JSON.stringify(host);
