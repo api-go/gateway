@@ -1,3 +1,8 @@
+## [v1.5.31] - 2026-11-27
+
+- 通过 `HealthHostID` 在指定的已发布 Host 提供 Gateway 本机 `/healthz`，复用 Host ACL 和限流。其他 Host 保留自身路由，Gateway 入口移除 `/_discover/health`。
+- Service 依赖更新至正式版本 v1.5.57。
+
 ## [v1.5.30] - 2026-11-23
 
 - 管理台新建 Host 预填 `/healthz` 并期望 HTTP 200。监控测试遇到缺失的默认端点时可试探首页，经确认后填入表单。定时探测按已发布配置执行。

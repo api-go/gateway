@@ -16,7 +16,7 @@ require (
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.26
 	github.com/api-go/safe v1.5.6
-	github.com/api-go/service v1.5.56
+	github.com/api-go/service v1.5.57
 	github.com/api-go/shell v1.5.9
 	github.com/api-go/starter v1.5.17
 	github.com/api-go/task v1.5.18

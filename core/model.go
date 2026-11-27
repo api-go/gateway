@@ -1,9 +1,9 @@
 package gateway
 
 import (
+	"fmt"
 	gohttp "github.com/api-go/http"
 	"github.com/api-go/service"
-	"fmt"
 	"net"
 	"net/url"
 	"regexp"
@@ -22,7 +22,8 @@ type Config struct {
 	DataDir              string
 	NodeID               string
 	AdminListen          string
-	AdminDisabled        bool // Management is enabled by default; true closes its listener.
+	AdminDisabled        bool   // Management is enabled by default; true closes its listener.
+	HealthHostID         string // Published Host that serves Gateway's local GET /healthz.
 	ClientIP             service.ClientIPPolicy
 	ACMEEmail            string
 	ACMEDirectory        string // Empty selects Let's Encrypt production; tests should use staging.
