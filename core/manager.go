@@ -30,6 +30,7 @@ import (
 var ErrConflict = errors.New("configuration changed; reload before saving")
 
 const maxStateBytes = 8 << 20
+const healthPath = "/healthz"
 const stateCAS = `local current=redis.call('GET',KEYS[1]) or ''; if current~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`
 
 type activeHosts struct{ hosts map[string]HostRecord }
@@ -220,6 +221,10 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	m.acme.Store(newCertificateManager(m, m.acmeSettingsLocked()))
 	server.SetCertificateProvider(func(info *tls.ClientHelloInfo) (*tls.Certificate, error) { return m.acme.Load().getCertificate(info) })
 	server.SetRequestGate(func(request *service.Request, response *service.Response) bool {
+		if request.URL.Path == discover.HealthPath {
+			response.WriteHeader(http.StatusNotFound)
+			return true
+		}
 		if m.acme.Load().handleChallenge(request, response) {
 			return true
 		}
@@ -237,6 +242,7 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 		request.Request.Header.Del("X-Discover-From-Node")
 		return false
 	})
+	server.SetDiscoverHealthEnabled(false)
 	return m, nil
 }
 func privateWrite(name string, data []byte) error {
@@ -509,6 +515,8 @@ func (m *Manager) prepareHost(host Host, version int64) (*service.PreparedHostPo
 		limits = append(limits, compiled)
 	}
 	affinityScopes := compileAffinityScopes(host)
+	serveHealth := host.ID == m.config.HealthHostID
+	forceHTTPS := policy.ForceHTTPS
 	policy.Gate = func(request *service.Request, response *service.Response) bool {
 		if !host.Enabled {
 			response.WriteHeader(http.StatusServiceUnavailable)
@@ -543,6 +551,19 @@ func (m *Manager) prepareHost(host Host, version int64) (*service.PreparedHostPo
 				http.Redirect(response.Writer, request.Request, "https://"+target+request.URL.RequestURI(), http.StatusPermanentRedirect)
 				return true
 			}
+		}
+		if serveHealth && request.URL.Path == healthPath {
+			if forceHTTPS && !request.ExternalAddress().IsHTTPS() {
+				return false
+			}
+			if request.Method != http.MethodGet {
+				response.Header().Set("Allow", http.MethodGet)
+				response.WriteHeader(http.StatusMethodNotAllowed)
+				return true
+			}
+			response.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			response.WriteString("OK")
+			return true
 		}
 		return m.prepareAffinityRequest(host, request, response, affinityScopes)
 	}

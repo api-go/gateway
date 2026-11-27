@@ -16,6 +16,8 @@ Upgrade all cluster writers before using trash; older binaries do not preserve t
 
 ## ACL access control
 
+Set `HealthHostID: gateway-probe` in `gateway.yaml` to serve local `GET /healthz` on the published, enabled Host with ID `gateway-probe`. Requests use that Host's domains and pass through its ACL and rate limits before receiving `200 OK`. Use an exact `/healthz` ACL scope to configure access. An empty ID disables the local endpoint. Other Hosts route `/healthz` according to their own rules. Gateway ingress returns `404` for `/_discover/health`.
+
 `Host.ACL []ACLRule` uses Scope (AND conditions) and Allow (OR alternatives). A matched scope denies by default; no scope match allows. Empty Scope protects the entire Host; empty Allow denies everything in that scope. Every overlapping scope must pass, independently of order. Allowed requests still pass through rate limits.
 
 The editor requires no policy name or ordering. It generates summaries from scope/parameters and supports bulk IP/CIDR input. Rate limits also display generated path/dimension/budget summaries. IDs are generated on save and remain stable; API clients retain response IDs on edits. Name is retained only for legacy compatibility.

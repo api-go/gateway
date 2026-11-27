@@ -18,6 +18,8 @@ API：`Manager.Trash() []DeletedHost`、`Manager.Restore(id, expected, actor) (H
 
 ## ACL 访问控制
 
+在 `gateway.yaml` 中设置 `HealthHostID: gateway-probe`，将本机 `GET /healthz` 绑定到 ID 为 `gateway-probe` 的已发布、启用的 Host。探针使用该 Host 的域名，经过现有 Host ACL 和限流后返回 `200 OK`。可用精确路径 `/healthz` 的 ACL 范围配置放行条件。留空时不启用本机探针。其他 Host 的 `/healthz` 继续按各自的规则路由到上游。Gateway 入口的 `/_discover/health` 返回 `404`。
+
 Host 使用 `ACL []ACLRule` 保护请求范围。每项分为 `Scope`（范围条件全部满足）和 `Allow`（放行方式，任意一项满足）。范围内默认拒绝，范围外不受该项影响；空 Scope 保护整站，空 Allow 全部拒绝。重叠范围必须全部通过，顺序不影响结果。允许之后仍执行限流。
 
 ACL、代理、重写、重定向、静态文件、限流和会话保持使用摘要列表，添加和编辑通过独立弹窗完成；取消或 Esc 不修改原规则，确认后仍需保存草稿并发布。规则删除有独立确认；“移入回收站”仅在配置标签页显示。ACL 新建路径留空，无 admin 快捷按钮或预设。

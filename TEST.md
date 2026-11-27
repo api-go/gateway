@@ -1,5 +1,11 @@
 # Gateway 验证报告
 
+## v1.5.31 本机健康检查验证（2026-11-27）
+
+- `TestGatewayHealthHost` 覆盖探针 Host 的 ACL 拒绝和放行、本机应答优先于代理、不支持的方法、未匹配 Host、业务 Host 的同名上游路径和旧路径返回 404。
+- `GOWORK=off` 下 `go build ./...`、`go test -v ./...` 和 `go test -bench=. ./...` 均通过，使用正式 Service v1.5.57，无本地替换。Apple M3 Max 上 `BenchmarkMonitorCheck` 为 6.28 ms/op。
+- `ai/tools/getExports` 不可用，以 `GOWORK=off go doc ./core Config` 和源码核对公开配置字段。
+
 ## v1.5.30 健康检查配置验证（2026-11-23）
 
 - 管理接口验证 `/healthz` 返回 200、302、401、403、404、503；仅 404 会额外探测首页。测试接口不保存草稿。发布后定时检查遇到 404 直接记失败。
