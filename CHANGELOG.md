@@ -1,3 +1,8 @@
+## [v1.5.32] - 2026-11-27
+
+- 管理台首次保存使用默认代理监控的新 Host 时，先探测 `/healthz`。目标均返回 404 且首页探测均通过后，自动将监控路径保存为 `/`。
+- 更新至正式 Discover v1.5.25 与 Service v1.5.58，移除对旧健康开关的调用，入口继续对退役路径返回 404。
+
 ## [v1.5.31] - 2026-11-27
 
 - 通过 `HealthHostID` 在指定的已发布 Host 提供 Gateway 本机 `/healthz`，复用 Host ACL 和限流。其他 Host 保留自身路由，Gateway 入口移除 `/_discover/health`。

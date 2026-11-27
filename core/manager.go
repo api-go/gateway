@@ -221,7 +221,8 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	m.acme.Store(newCertificateManager(m, m.acmeSettingsLocked()))
 	server.SetCertificateProvider(func(info *tls.ClientHelloInfo) (*tls.Certificate, error) { return m.acme.Load().getCertificate(info) })
 	server.SetRequestGate(func(request *service.Request, response *service.Response) bool {
-		if request.URL.Path == discover.HealthPath {
+		// Keep the retired endpoint out of public ingress even for catch-all proxies.
+		if request.URL.Path == "/_discover/health" {
 			response.WriteHeader(http.StatusNotFound)
 			return true
 		}
@@ -242,7 +243,6 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 		request.Request.Header.Del("X-Discover-From-Node")
 		return false
 	})
-	server.SetDiscoverHealthEnabled(false)
 	return m, nil
 }
 func privateWrite(name string, data []byte) error {
