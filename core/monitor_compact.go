@@ -1,10 +1,10 @@
 package gateway
 
 import (
-	"github.com/api-go/cast"
-	"github.com/api-go/file"
 	"encoding/json"
 	"fmt"
+	"github.com/api-go/cast"
+	"github.com/api-go/file"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -166,9 +166,8 @@ func compactRecent(values map[string]string, id string) ([]MonitorSample, error)
 	}
 	return result, nil
 }
-func compactSlot(values map[string]string) int {
+func nextCompactSlot(values map[string]string) (slot int, latest int64) {
 	index := -1
-	var latest int64
 	for field, raw := range values {
 		if !strings.HasPrefix(field, "r:") {
 			continue
@@ -179,7 +178,7 @@ func compactSlot(values map[string]string) int {
 			index = cast.Int(field[2:])
 		}
 	}
-	return (index + 1) % 10
+	return (index + 1) % 10, latest
 }
 func (m *Manager) seedCompactLocked(id string) (map[string]string, error) {
 	// Only legacy readers are used until the new Hash is committed.
@@ -207,8 +206,10 @@ func (m *Manager) seedCompactLocked(id string) (map[string]string, error) {
 	if len(history) > 10 {
 		history = history[len(history)-10:]
 	}
+	var latest int64
 	for i, sample := range history {
-		raw, err := cast.ToJSON(monitorRecent{At: sample.Time.UnixMilli(), Sample: sample})
+		latest = max(sample.Time.UnixMilli(), latest+1)
+		raw, err := cast.ToJSON(monitorRecent{At: latest, Sample: sample})
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +252,14 @@ func (m *Manager) saveCompactLocked(sample MonitorSample) error {
 	if len(reason) > 1024 {
 		reason = "检查失败"
 	}
-	recent, err := cast.ToJSON(monitorRecent{At: sample.Time.UnixMilli(), Sample: sample})
+	at := sample.Time.UnixMilli()
+	var slot int
+	if m.rd == nil {
+		var latest int64
+		slot, latest = nextCompactSlot(values)
+		at = max(at, latest+1)
+	}
+	recent, err := cast.ToJSON(monitorRecent{At: at, Sample: sample})
 	if err != nil {
 		return err
 	}
@@ -284,7 +292,6 @@ func (m *Manager) saveCompactLocked(sample MonitorSample) error {
 		// Successful migration replaces obsolete detailed Lists/hourly keys; the new Hash owns the complete retained state.
 		return m.rd.Do("DEL", m.historyKey(sample.HostID), m.bucketKey(sample.HostID), m.bucketKey(sample.HostID)+":v2").Error
 	}
-	slot := compactSlot(values)
 	if err := mergeCompactCounter(values, dayField, sample.DurationMS, 1, reason); err != nil {
 		return err
 	}

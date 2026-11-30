@@ -1,5 +1,11 @@
 # Gateway 验证报告
 
+## v1.5.34 本地监控历史验证（2026-11-30）
+
+- 验证时钟未超过上一条排序时间时的历史顺序、环形覆盖和连续失败计数。Issue #1 相关用例各运行 20 次通过。
+- 全量测试和基准测试通过。Apple M3 Max 上 BenchmarkAPIKeyRead 为 40.05 µs/op，BenchmarkMonitorCheck 为 6.16 ms/op。
+- 使用 GOWORK=off go doc 核对 Manager.MonitorHistory，公开签名不变。
+
 ## v1.5.33 管理 API 验证（2026-11-30）
 
 - `TestAPIKeyManagementParity` 覆盖完整管理 Key 的授权、后台查询、Key 创建、权限和范围修改、撤销，以及监控的 Host 隔离。
