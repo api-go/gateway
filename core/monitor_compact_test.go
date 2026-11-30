@@ -1,6 +1,8 @@
 package gateway_test
 
 import (
+	"context"
+	"fmt"
 	"github.com/api-go/cast"
 	goCrypto "github.com/api-go/crypto"
 	"github.com/api-go/file"
@@ -8,8 +10,6 @@ import (
 	"github.com/api-go/log"
 	"github.com/api-go/redis"
 	"github.com/api-go/service"
-	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -222,5 +222,68 @@ func TestMonitorPeriodRecentResults(t *testing.T) {
 				t.Fatal("recent results lost after restart")
 			}
 		})
+	}
+}
+
+func TestLocalCompactMonitorOrdersChecksAfterTimestampCollision(t *testing.T) {
+	m, _, config := manager(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	host := baseHost()
+	host.Proxies = []service.ProxyRule{{Path: "/*", To: server.URL}}
+	savePublish(t, m, host, 0)
+	ctx := context.Background()
+	first, err := m.RunMonitorCheck(ctx, host.ID)
+	if err != nil || first.Failures != 1 {
+		t.Fatalf("first failure count = %d, err = %v", first.Failures, err)
+	}
+
+	// Put the ordering timestamp ahead of the probe clock so every subsequent
+	// sample requires a successor timestamp even when the test runs slowly.
+	path := filepath.Join(config.DataDir, "monitor-compact", goCrypto.SHA256ToHex([]byte(host.ID))+".json")
+	data, err := file.ReadBytes(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := cast.FromJSON[map[string]string](data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := first.Time.Add(time.Hour).UnixMilli()
+	fields["r:00"], err = cast.ToJSON(struct {
+		At     int64
+		Sample gateway.MonitorSample
+	}{latest, first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = cast.ToJSONBytes(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.WriteBytes(path, data); err != nil {
+		t.Fatal(err)
+	}
+
+	last := first
+	for failures := 2; failures <= 12; failures++ {
+		last, err = m.RunMonitorCheck(ctx, host.ID)
+		if err != nil || last.Failures != failures {
+			t.Fatalf("failure %d: count = %d, err = %v", failures, last.Failures, err)
+		}
+	}
+	history, err := m.MonitorHistory(host.ID)
+	if err != nil || len(history) != 10 {
+		t.Fatalf("history length = %d, err = %v", len(history), err)
+	}
+	for i, sample := range history {
+		if sample.Failures != i+3 {
+			t.Fatalf("history[%d] failure count = %d, want %d", i, sample.Failures, i+3)
+		}
+	}
+	if got := history[len(history)-1].Time.UnixMilli(); got != last.Time.UnixMilli() {
+		t.Fatalf("last sample time = %d, want %d", got, last.Time.UnixMilli())
 	}
 }
