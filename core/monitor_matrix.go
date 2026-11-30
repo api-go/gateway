@@ -1,10 +1,10 @@
 package gateway
 
 import (
-	"github.com/api-go/cast"
-	"github.com/api-go/file"
 	"encoding/json"
 	"fmt"
+	"github.com/api-go/cast"
+	"github.com/api-go/file"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -129,6 +129,10 @@ func (m *Manager) readBucketsLocked(id string) ([]MonitorBucket, error) {
 	return m.readLegacyBucketsLocked(id)
 }
 func (m *Manager) MonitorMatrix() ([]MonitorMatrixRow, error) {
+	return m.monitorMatrix(nil)
+}
+
+func (m *Manager) monitorMatrix(allowsHost func(string) bool) ([]MonitorMatrixRow, error) {
 	m.mu.Lock()
 	if err := m.loadLocked(); err != nil {
 		m.mu.Unlock()
@@ -138,6 +142,9 @@ func (m *Manager) MonitorMatrix() ([]MonitorMatrixRow, error) {
 	m.mu.Unlock()
 	rows := []MonitorMatrixRow{}
 	for id, record := range records {
+		if allowsHost != nil && !allowsHost(id) {
+			continue
+		}
 		row := MonitorMatrixRow{HostID: id, Domains: record.Draft.Domains, Buckets: []MonitorBucket{}}
 		if record.Current != nil {
 			row.Domains = record.Current.Domains

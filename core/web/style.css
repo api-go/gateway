@@ -3,7 +3,7 @@
 #editor{height:min(860px,92dvh);max-height:none}#editor[open]{display:flex;flex-direction:column}#editor>.dialog-header,#editor>.editor-status,#editor>.tabs,#editor>.dialog-footer{flex-shrink:0}#editorBody{flex:1;min-height:0;max-height:none;overflow:auto}.tabs{overflow-x:auto;gap:22px}.tabs button{white-space:nowrap}.certificate-form{padding:0 22px 22px}.panel>p{margin:16px 22px}.limit-card details{margin-top:15px}.limit-card summary{cursor:pointer;color:var(--accent);font-size:12px}.route-row{grid-template-columns:1fr 1.4fr 32px}.count-note{font-size:12px;color:var(--muted);margin:10px 0}
 
 .route-help{font-size:12px;margin-top:20px;line-height:1.7}.route-help table{width:100%;table-layout:fixed}.route-help th,.route-help td{padding:10px 6px;vertical-align:top;overflow-wrap:anywhere}.route-help code{white-space:normal}.route-help summary{cursor:pointer;color:var(--accent)}
-#keyForm{padding:20px 22px 22px}#keyForm>.check{display:inline-flex;margin:18px 18px 18px 0}#keySecretBox{margin:0 22px 20px}#keysPage>.panel:last-child{padding:20px 22px}#keysPage a{margin-left:12px}#keyRows code{overflow-wrap:anywhere}
+#keyForm{padding:20px 22px 22px}#keyForm>.check{display:inline-flex;margin:18px 18px 18px 0}#keysPage>.panel:last-child{padding:20px 22px}#keysPage a{margin-left:12px}#keyRows code{overflow-wrap:anywhere}
 
 #editorMessage{margin:0 26px 12px;color:var(--danger);flex-shrink:0}#previewMessage{margin:20px 26px;color:var(--danger)}#upstreamResult{margin:20px 26px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto}
 
@@ -26,3 +26,27 @@ main{min-width:0}aside{z-index:2}.monitor-matrix{isolation:isolate}#monitorPage 
 .rule-summary{display:flex;align-items:center;justify-content:space-between;gap:18px;border:1px solid var(--line);border-radius:8px;padding:16px;margin:12px 0}.rule-summary>div:first-child{min-width:0;overflow-wrap:anywhere}.rule-summary strong{margin-right:10px}.rule-summary .actions{flex-shrink:0}.rule-summary p{margin:8px 0 0}#ruleEditor[open]{display:flex;flex-direction:column}#ruleEditorForm{display:flex;flex-direction:column;min-height:0;max-height:90dvh}#ruleEditorBody{padding:0 24px 20px;overflow:auto;min-height:0}#ruleEditor .dialog-header,#ruleEditor .dialog-footer{flex-shrink:0}#ruleEditor .dialog-footer{justify-content:flex-end}#ruleEditor .limit-head strong{flex:1}#ruleEditor .route-row{grid-template-columns:1fr 1.4fr}@media(max-width:650px){.rule-summary{align-items:flex-start;flex-direction:column}.rule-summary .actions{align-self:flex-end}#ruleEditor .route-row{grid-template-columns:1fr}#ruleEditor .dialog-footer{flex-direction:row}#ruleEditorBody{padding:0 16px 16px}}
 
 #trashDialog{max-height:90dvh}#trashDialog[open]{display:flex;flex-direction:column}.trash-body{overflow:auto;padding:0 24px 20px;min-height:0}#trashDialog>.dialog-header,#trashDialog>.dialog-footer{flex-shrink:0}#trashDialog .dialog-footer{justify-content:flex-end}.trash-body .rule-summary strong{display:block}.trash-body .rule-summary p{margin-bottom:0}
+
+.resource-dialog{width:min(600px,calc(100% - 24px));max-height:90dvh}
+.resource-dialog[open],.resource-dialog>form{display:flex;flex-direction:column;min-height:0}
+.resource-dialog>form{max-height:90dvh}
+.resource-dialog .dialog-header,.resource-dialog .dialog-footer{flex-shrink:0}
+.resource-dialog .dialog-footer{justify-content:flex-end;flex-direction:row}
+.key-dialog-body{padding:16px 24px;overflow:auto;min-height:0}
+.key-dialog-body .form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.key-dialog-body details{margin:8px 0}
+.key-dialog-body [role="alert"]{color:#9c2929}
+#keySecret{width:100%;font-family:monospace}
+#keyCopyStatus{margin-bottom:0}
+
+.key-permissions,.key-scope{border:1px solid var(--line);border-radius:8px;margin:16px 0 0;padding:10px 14px}
+.key-permissions-row,.key-scope-row{display:flex;flex-wrap:nowrap;align-items:center;gap:12px}
+.key-permissions-row label,.key-scope-row label,.key-host-options label{display:flex;flex-direction:row;align-items:center;gap:6px;margin:0}
+.key-permissions-row label,.key-scope-row label{white-space:nowrap}
+.key-permissions input,.key-scope input{width:auto;flex:none;margin:0}
+.key-info{display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;margin-left:-7px;flex:none;font-size:12px;cursor:help}
+.key-host-options{display:grid;gap:8px;max-height:220px;overflow:auto;padding:8px 0}
+.key-host-options span{overflow-wrap:anywhere}
+.key-info{position:relative}
+.key-info [role=tooltip]{display:none;position:absolute;z-index:1;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);width:max-content;max-width:220px;padding:6px 8px;border-radius:4px;background:#24323a;color:#fff;font-weight:400}
+.key-info:hover [role=tooltip],.key-info:focus [role=tooltip]{display:block}

@@ -2,17 +2,21 @@ Gateway 管理 API v1
 
 BASE 为读取此文档的协议和主机地址，例如 http://192.168.1.10:81。
 程序必须能访问该管理地址；跨不可信网络通过 HTTPS 受控入口连接。
-在后台“API 接入”创建 Key，只显示一次；通过凭据存储配置。
+在后台“API 接入”创建和复制 Key；通过凭据存储配置。
 请求头 Authorization: Bearer <API_KEY>。不要放入 URL、文档或日志。
 无需 Cookie 或 CSRF；此 Key 用于管理网关，不用于业务请求认证。
 
-权限 read：读取；draft：草稿/预览；publish：发布/回滚/恢复；delete：移入回收站/永久删除。
+权限 read：读取；write：草稿、预览、发布、回滚及恢复。管理权限包含移入回收站及永久删除。draft、publish、delete 仍可分别授予。
 Host 按 ID 精确授权；* 表示全部，包括新 Host。
+权限 admin：完整管理，须配合 hostIDs 包含 "*"，无需叠加其他权限。由后台创建首个 admin Key，之后可用 API 管理 Key。
 POST 请求使用 Content-Type: application/json。
 
 GET /api/v1/hosts 返回已授权 HostRecord 数组，含 draft/current/revision/version/history。
 GET /api/v1/trash 返回已授权 DeletedHost 数组，含 record、deletedAt、deletedBy；record 已脱敏。
 GET /api/v1/nodes 返回在线节点状态，versions 仅含已授权 Host。
+GET /api/v1/monitor-status 返回按 Host ID 索引的监控状态。
+GET /api/v1/monitor-matrix 返回监控矩阵，含小时和日统计。
+GET /api/v1/monitor-history?host=example 返回指定 Host 的监控历史。read Key 请求未授权或空 Host 时返回 403。
 POST /api/v1/draft {"host":完整Host,"revision":当前Host修订号}
 POST /api/v1/preview {"host":完整Host,"domain":"api.example.com","path":"/health","method":"GET"}
 POST /api/v1/publish {"host":{"id":"example"},"revision":当前Host修订号}
@@ -26,7 +30,25 @@ Host 字段 id、domains（数组）、enabled、https、proxies、rewrites、st
 名称由域名生成。https.mode=adaptive 自动匹配后台证书库，off 为 HTTP。
 代理 path=/* 匹配整站，/ 仅首页；to 为发现服务名或完整 http(s) URL。
 静态路径相对于网关工作目录。保存为完整替换，编辑时保留其他配置字段。
-Key 不能管理其他 Key、管理员密码或证书库；证书在后台维护。
+admin Key 还可调用以下接口，均以 /api/v1 为前缀，字段与后台接口相同。
+GET /events、/services、/settings、/export、/registry 读取审计事件、服务、设置、Host 导出和注册中心。
+GET /keys 返回 keys 和 revision。Key 的 copyable 标明能否复制。
+POST /keys/copy {"id":"Key ID"}，返回 token。仅含摘要的 Key 返回 409。
+POST /keys/create {"name":"automation","permissions":["read"],"hostIDs":["example"],"revision":全局修订号}，可选 expires（RFC3339）。
+POST /keys/update {"id":"Key ID","permissions":["read","write"],"hostIDs":["example"],"revision":全局修订号}，替换权限和 Host 范围，沿用原密钥。
+POST /keys/revoke {"id":"Key ID","revision":全局修订号}。
+GET /certificates 读取证书库；GET /acme 返回 settings 和 revision。
+POST /certificates/save {"certificate":证书配置,"key":PEM私钥,"revision":证书修订号}。
+POST /certificates/delete {"certificate":{"id":"证书 ID"},"revision":证书修订号}。
+POST /certificates/issue {"certificate":{"id":"证书 ID"}}。
+POST /acme {"settings":ACME配置,"revision":全局修订号}。
+POST /certificate {"host":{"id":"example"},"certificate":PEM证书,"key":PEM私钥,"revision":Host修订号}。
+GET /alerts 返回 channels 和 revision。
+POST /alerts/save {"channel":通道配置,"webhook":地址,"secret":签名密钥,"revision":全局修订号}。
+POST /alerts/delete {"channel":{"id":"通道 ID"},"revision":全局修订号}。
+POST /alerts/test {"channel":{"id":"通道 ID"}}。
+POST /check-host、/monitor-test 使用 {"host":完整Host}；POST /upstream-test 使用与 /preview 相同的参数。
+admin 可编辑 ACL 脚本、监控脚本及报警绑定。登录、查看会话和退出属于浏览器会话操作。
 
 流程：
 1. GET hosts，读目标的 draft、revision；新 ID 使用 revision=0。
@@ -54,5 +76,5 @@ curl -fsS "$BASE/api/v1/nodes" -H "Authorization: Bearer $GATEWAY_API_KEY"
 200 成功；400 请求/配置错误；401 Key 无效、到期、撤销或凭据存储不可用；
 403 无操作/Host 权限；404 未知接口；405 方法不支持；409 revision 冲突；503 存储失败。
 错误可能为纯文本或 JSON {"error":"..."}。
-凭据摘要和元数据使用单机/Redis 权威状态；不返回摘要。
+摘要和加密密钥使用单机/Redis 权威状态。列表隐藏原文、摘要和密文。
 Redis 不可用时拒绝 Key 鉴权。撤销不取消已通过鉴权的在途请求。

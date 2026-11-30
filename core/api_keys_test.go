@@ -1,6 +1,8 @@
 package gateway_test
 
 import (
+	"bytes"
+	"fmt"
 	"github.com/api-go/cast"
 	goCrypto "github.com/api-go/crypto"
 	"github.com/api-go/file"
@@ -9,8 +11,6 @@ import (
 	"github.com/api-go/redis"
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
-	"bytes"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -242,5 +242,127 @@ func BenchmarkAPIKeyRead(b *testing.B) {
 		if w := machineRequest(b, h, "/api/v1/hosts", token, nil); w.Code != 200 {
 			b.Fatal(w.Body.String())
 		}
+	}
+}
+
+func TestAPIKeyManagementParity(t *testing.T) {
+	m, _, _ := manager(t)
+	for _, id := range []string{"test-host", "other-host"} {
+		host := baseHost()
+		host.ID = id
+		host.Domains = []string{id + ".test"}
+		if _, err := m.SaveDraft(host, 0, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := m.AdminHandler()
+	cookie, csrf := login(t, h, "admin", "gateway-test-password")
+	list := adminRequest(t, h, "/api/keys", nil, cookie, csrf)
+	state, _ := cast.FromJSON[map[string]any](list.Body.Bytes())
+	input := map[string]any{"name": "admin", "permissions": []string{"admin"}, "hostIDs": []string{"test-host"}, "revision": state["revision"]}
+	if w := adminRequest(t, h, "/api/keys/create", input, cookie, csrf); w.Code != 400 {
+		t.Fatalf("scoped admin key: %d %s", w.Code, w.Body.String())
+	}
+	input["hostIDs"] = []string{"*"}
+	w := adminRequest(t, h, "/api/keys/create", input, cookie, csrf)
+	if w.Code != 200 {
+		t.Fatalf("bootstrap: %d %s", w.Code, w.Body.String())
+	}
+	admin, _ := cast.FromJSON[map[string]any](w.Body.Bytes())
+	token := cast.String(admin["token"])
+	for _, action := range []string{"hosts", "trash", "nodes", "events", "services", "settings", "export", "certificates", "acme", "alerts", "keys", "monitor-status", "monitor-matrix", "monitor-history?host=test-host"} {
+		if w := machineRequest(t, h, "/api/v1/"+action, token, nil); w.Code != 200 {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	input = map[string]any{"name": "reader", "permissions": []string{"read"}, "hostIDs": []string{"test-host"}, "revision": admin["revision"]}
+	w = machineRequest(t, h, "/api/v1/keys/create", token, input)
+	if w.Code != 200 {
+		t.Fatalf("create reader: %d %s", w.Code, w.Body.String())
+	}
+	reader, _ := cast.FromJSON[map[string]any](w.Body.Bytes())
+	readToken := cast.String(reader["token"])
+	for _, action := range []string{"monitor-status", "monitor-matrix"} {
+		w := machineRequest(t, h, "/api/v1/"+action, readToken, nil)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "other-host") || !strings.Contains(w.Body.String(), "test-host") {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	if w := machineRequest(t, h, "/api/v1/monitor-history?host=test-host", readToken, nil); w.Code != 200 {
+		t.Fatalf("own history: %d %s", w.Code, w.Body.String())
+	}
+	for _, action := range []string{"monitor-history?host=other-host", "monitor-history", "settings", "export", "keys", "certificates", "alerts"} {
+		if w := machineRequest(t, h, "/api/v1/"+action, readToken, nil); w.Code != 403 {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	key, _ := cast.ToMap[string, any](reader["key"])
+	input = map[string]any{"id": key["id"], "revision": reader["revision"], "permissions": []string{"read", "write"}, "hostIDs": []string{"other-host"}}
+	if w := machineRequest(t, h, "/api/v1/keys/update", readToken, input); w.Code != 403 {
+		t.Fatalf("reader updated its own permissions: %d", w.Code)
+	}
+	w = machineRequest(t, h, "/api/v1/keys/update", token, input)
+	if w.Code != 200 {
+		t.Fatalf("update reader: %d %s", w.Code, w.Body.String())
+	}
+	updated, _ := cast.FromJSON[map[string]any](w.Body.Bytes())
+	if cast.String(updated["token"]) != "" {
+		t.Fatal("update returned a token")
+	}
+	if w := machineRequest(t, h, "/api/v1/keys/update", token, input); w.Code != 409 {
+		t.Fatalf("stale update: %d", w.Code)
+	}
+	if w := machineRequest(t, h, "/api/v1/monitor-history?host=test-host", readToken, nil); w.Code != 403 {
+		t.Fatalf("previous scope: %d", w.Code)
+	}
+	host := baseHost()
+	host.ID = "other-host"
+	host.Domains = []string{"other-host.test"}
+	if w := machineRequest(t, h, "/api/v1/preview", readToken, gateway.PreviewInput{Host: host, Domain: "other-host.test", Path: "/"}); w.Code != 200 {
+		t.Fatalf("updated write scope: %d %s", w.Code, w.Body.String())
+	}
+	copyInput := map[string]any{"id": key["id"]}
+	if w := machineRequest(t, h, "/api/v1/delete", readToken, map[string]any{"host": host}); w.Code != 403 {
+		t.Fatalf("write allowed deletion: %d", w.Code)
+	}
+	if w := machineRequest(t, h, "/api/v1/keys/copy", readToken, copyInput); w.Code != 403 {
+		t.Fatalf("reader copied token: %d", w.Code)
+	}
+	w = machineRequest(t, h, "/api/v1/keys/copy", token, copyInput)
+	copied, _ := cast.FromJSON[map[string]any](w.Body.Bytes())
+	if w.Code != 200 || cast.String(copied["token"]) != readToken {
+		t.Fatalf("admin copy status: %d", w.Code)
+	}
+	input = map[string]any{"id": key["id"], "revision": updated["revision"]}
+	if w := machineRequest(t, h, "/api/v1/keys/revoke", token, input); w.Code != 200 {
+		t.Fatalf("revoke reader: %d %s", w.Code, w.Body.String())
+	}
+	if w := machineRequest(t, h, "/api/v1/monitor-status", readToken, nil); w.Code != 401 {
+		t.Fatalf("revoked reader: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAPIKeyLegacyCopy(t *testing.T) {
+	m, _, config := manager(t)
+	token := "gw_legacy_original"
+	path := filepath.Join(config.DataDir, "state.json")
+	state := gateway.State{Format: 1, Hosts: map[string]gateway.HostRecord{}, APIKeys: map[string]gateway.APIKey{
+		"legacy": {ID: "legacy", Name: "Legacy", Permissions: []string{"read"}, HostIDs: []string{"*"}, Hash: goCrypto.SHA256ToHex([]byte(token))},
+	}}
+	raw, _ := cast.ToJSONBytes(state)
+	if err := file.WriteBytes(path, raw); err != nil {
+		t.Fatal(err)
+	}
+	h := m.AdminHandler()
+	cookie, csrf := login(t, h, "admin", "gateway-test-password")
+	input := map[string]any{"id": "legacy"}
+	if w := adminRequest(t, h, "/api/keys/copy", input, cookie, ""); w.Code != 403 {
+		t.Fatalf("copy allowed without CSRF: %d", w.Code)
+	}
+	if w := adminRequest(t, h, "/api/keys/copy", input, cookie, csrf); w.Code != 409 {
+		t.Fatalf("legacy token copy: %d", w.Code)
+	}
+	if w := machineRequest(t, h, "/api/v1/hosts", token, nil); w.Code != 200 {
+		t.Fatalf("legacy token authentication: %d", w.Code)
 	}
 }

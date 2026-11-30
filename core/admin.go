@@ -170,9 +170,6 @@ func (m *Manager) AdminHandler() http.Handler {
 
 		}
 		switch request.URL.Path {
-		case "/api/keys", "/api/keys/create", "/api/keys/revoke":
-			m.handleAPIKeys(writer, request, session.User)
-			return
 		case "/api/session":
 			if request.Method != "GET" {
 				http.Error(writer, "method not allowed", 405)
@@ -193,107 +190,92 @@ func (m *Manager) AdminHandler() http.Handler {
 			http.SetCookie(writer, &http.Cookie{Name: "gateway-admin", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			writeJSON(writer, 200, map[string]bool{"ok": true})
 			return
-		case "/api/hosts", "/api/trash":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			if err := m.Reconcile(); err != nil {
-				http.Error(writer, "configuration store unavailable", 503)
-				return
-			}
-			if request.URL.Path == "/api/trash" {
-				writeJSON(writer, 200, m.Trash())
-			} else {
-				writeJSON(writer, 200, m.Hosts())
-			}
-			return
-		case "/api/certificates", "/api/acme", "/api/certificates/save", "/api/certificates/delete", "/api/certificates/issue":
-			m.handleCertificateLibrary(writer, request, session.User)
-			return
-		case "/api/events":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			writeJSON(writer, 200, m.Events())
-			return
-		case "/api/nodes":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			writeJSON(writer, 200, m.Nodes())
-			return
-		case "/api/services":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			writeJSON(writer, 200, m.Services())
-			return
-		case "/api/settings":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			writeJSON(writer, 200, m.Settings())
-			return
-		case "/api/export":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			writer.Header().Set("Content-Disposition", "attachment; filename=gateway-hosts.json")
-			writeJSON(writer, 200, m.Hosts())
-			return
-		case "/api/registry":
-			if request.Method != "GET" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			result, err := m.RegistryServices()
-			if err != nil {
-				http.Error(writer, "registry unavailable", 503)
-				return
-			}
-			writeJSON(writer, 200, result)
-			return
-		case "/api/monitor-status", "/api/monitor-history", "/api/monitor-matrix":
-			m.handleMonitor(writer, request)
-			return
-		case "/api/alerts/test":
-			m.handleAlertTest(writer, request)
-			return
-		case "/api/alerts", "/api/alerts/save", "/api/alerts/delete":
-			m.handleAlertChannels(writer, request, session.User)
-			return
-		case "/api/check-host":
-			if request.Method != "POST" {
-				http.Error(writer, "method not allowed", 405)
-				return
-			}
-			var input editInput
-			if err := readJSON(writer, request, &input); err != nil {
-				http.Error(writer, err.Error(), 400)
-				return
-			}
-			if err := m.CheckHost(input.Host); err != nil {
-				writeJSON(writer, 400, map[string]string{"error": err.Error()})
-				return
-			}
-			writeJSON(writer, 200, map[string]any{"valid": true})
-			return
-		case "/api/upstream-test":
-			m.handleUpstreamTest(writer, request)
-			return
-		case "/api/monitor-test":
-			m.handleMonitorTest(writer, request)
-			return
-		case "/api/preview":
-			m.handlePreview(writer, request)
+		}
+		m.handleAdminAPI(writer, request, session.User)
+	})
+}
+
+func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Request, actor string) {
+	switch request.URL.Path {
+	case "/api/keys", "/api/keys/create", "/api/keys/update", "/api/keys/revoke", "/api/keys/copy":
+		m.handleAPIKeys(writer, request, actor)
+		return
+	case "/api/hosts", "/api/trash":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
 			return
 		}
+		if err := m.Reconcile(); err != nil {
+			http.Error(writer, "configuration store unavailable", 503)
+			return
+		}
+		if request.URL.Path == "/api/trash" {
+			writeJSON(writer, 200, m.Trash())
+		} else {
+			writeJSON(writer, 200, m.Hosts())
+		}
+		return
+	case "/api/certificates", "/api/acme", "/api/certificates/save", "/api/certificates/delete", "/api/certificates/issue":
+		m.handleCertificateLibrary(writer, request, actor)
+		return
+	case "/api/events":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
+			return
+		}
+		writeJSON(writer, 200, m.Events())
+		return
+	case "/api/nodes":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
+			return
+		}
+		writeJSON(writer, 200, m.Nodes())
+		return
+	case "/api/services":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
+			return
+		}
+		writeJSON(writer, 200, m.Services())
+		return
+	case "/api/settings":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
+			return
+		}
+		writeJSON(writer, 200, m.Settings())
+		return
+	case "/api/export":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
+			return
+		}
+		writer.Header().Set("Content-Disposition", "attachment; filename=gateway-hosts.json")
+		writeJSON(writer, 200, m.Hosts())
+		return
+	case "/api/registry":
+		if request.Method != "GET" {
+			http.Error(writer, "method not allowed", 405)
+			return
+		}
+		result, err := m.RegistryServices()
+		if err != nil {
+			http.Error(writer, "registry unavailable", 503)
+			return
+		}
+		writeJSON(writer, 200, result)
+		return
+	case "/api/monitor-status", "/api/monitor-history", "/api/monitor-matrix":
+		m.handleMonitor(writer, request, nil)
+		return
+	case "/api/alerts/test":
+		m.handleAlertTest(writer, request)
+		return
+	case "/api/alerts", "/api/alerts/save", "/api/alerts/delete":
+		m.handleAlertChannels(writer, request, actor)
+		return
+	case "/api/check-host":
 		if request.Method != "POST" {
 			http.Error(writer, "method not allowed", 405)
 			return
@@ -303,37 +285,61 @@ func (m *Manager) AdminHandler() http.Handler {
 			http.Error(writer, err.Error(), 400)
 			return
 		}
-		var result any
-		var err error
-		switch request.URL.Path {
-		case "/api/draft":
-			result, err = m.SaveDraft(input.Host, input.Revision, session.User)
-		case "/api/publish":
-			result, err = m.Publish(input.Host.ID, input.Revision, session.User)
-		case "/api/rollback":
-			result, err = m.Rollback(input.Host.ID, input.Version, input.Revision, session.User)
-		case "/api/delete":
-			err = m.Delete(input.Host.ID, input.Revision, session.User)
-			result = map[string]bool{"ok": err == nil}
-		case "/api/restore":
-			result, err = m.Restore(input.Host.ID, input.Revision, session.User)
-		case "/api/purge":
-			err = m.Purge(input.Host.ID, input.Revision, session.User)
-			result = map[string]bool{"ok": err == nil}
-		case "/api/certificate":
-			result, err = m.SetCertificate(input.Host.ID, input.Revision, input.Certificate, []byte(input.Key), session.User)
-		default:
-			http.NotFound(writer, request)
+		if err := m.CheckHost(input.Host); err != nil {
+			writeJSON(writer, 400, map[string]string{"error": err.Error()})
 			return
 		}
-		if err != nil {
-			status := 400
-			if errors.Is(err, ErrConflict) {
-				status = 409
-			}
-			writeJSON(writer, status, map[string]string{"error": err.Error()})
-			return
+		writeJSON(writer, 200, map[string]any{"valid": true})
+		return
+	case "/api/upstream-test":
+		m.handleUpstreamTest(writer, request)
+		return
+	case "/api/monitor-test":
+		m.handleMonitorTest(writer, request)
+		return
+	case "/api/preview":
+		m.handlePreview(writer, request)
+		return
+	}
+	if request.Method != "POST" {
+		http.Error(writer, "method not allowed", 405)
+		return
+	}
+	var input editInput
+	if err := readJSON(writer, request, &input); err != nil {
+		http.Error(writer, err.Error(), 400)
+		return
+	}
+	var result any
+	var err error
+	switch request.URL.Path {
+	case "/api/draft":
+		result, err = m.SaveDraft(input.Host, input.Revision, actor)
+	case "/api/publish":
+		result, err = m.Publish(input.Host.ID, input.Revision, actor)
+	case "/api/rollback":
+		result, err = m.Rollback(input.Host.ID, input.Version, input.Revision, actor)
+	case "/api/delete":
+		err = m.Delete(input.Host.ID, input.Revision, actor)
+		result = map[string]bool{"ok": err == nil}
+	case "/api/restore":
+		result, err = m.Restore(input.Host.ID, input.Revision, actor)
+	case "/api/purge":
+		err = m.Purge(input.Host.ID, input.Revision, actor)
+		result = map[string]bool{"ok": err == nil}
+	case "/api/certificate":
+		result, err = m.SetCertificate(input.Host.ID, input.Revision, input.Certificate, []byte(input.Key), actor)
+	default:
+		http.NotFound(writer, request)
+		return
+	}
+	if err != nil {
+		status := 400
+		if errors.Is(err, ErrConflict) {
+			status = 409
 		}
-		writeJSON(writer, 200, result)
-	})
+		writeJSON(writer, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(writer, 200, result)
 }
