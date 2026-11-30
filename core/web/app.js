@@ -7,7 +7,7 @@ function newID(){const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]
 async function api(path,body,signal){const options={credentials:'same-origin',headers:{}};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-CSRF-Token':session?.csrf||''};options.body=JSON.stringify(body)}if(signal)options.signal=signal;const response=await fetch('/api/'+path,options);const text=await response.text();let result;try{result=JSON.parse(text)}catch{result={error:text}}if(!response.ok){if(response.status===401){showLogin()}throw Error(result.error||text||'操作失败')}return result}
 function toast(message){$('toast').textContent=message;$('toast').classList.remove('hidden');setTimeout(()=>$('toast').classList.add('hidden'),5000)}
 function showLogin(){clearKeySecret();document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());$('app').classList.add('hidden');$('login').classList.remove('hidden');session=null}
-async function enter(){session=await api('session');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('account').textContent='管理员';await page('hosts')}
+async function enter(){session=await api('session');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('account').textContent='管理员';await restorePage()}
 async function refreshHosts(){[hosts,nodes,monitorStatuses]=await Promise.all([api('hosts'),api('nodes'),api('monitor-status')]);renderHosts()}
 function renderHosts(){const search=$('search').value.toLowerCase();const filtered=hosts.filter(record=>record.draft.domains.join(' ').toLowerCase().includes(search));$('hostCount').textContent=hosts.length;$('summaryHosts').textContent=hosts.length;$('summaryNodes').textContent=nodes.length;$('summaryDrafts').textContent=hosts.filter(record=>JSON.stringify(record.draft)!==JSON.stringify(record.current)).length;$('emptyHosts').classList.toggle('hidden',filtered.length>0);$('hostRows').innerHTML=filtered.map(record=>{const host=record.current||record.draft;const matching=nodes.filter(node=>node.versions?.[host.id]===record.version&&!node.error).length;const draft=JSON.stringify(record.draft)!==JSON.stringify(record.current);const applied=!!record.current&&nodes.length>0&&matching===nodes.length;const state=!record.current?'未发布':draft?'有未发布修改':!applied?'待同步':!host.enabled?'已停用':'已生效';const tls=record.domainTLS||[];const https=tls.filter(item=>item.state==='https').length;const protocol=host.https?.mode==='off'?'HTTP':tls.length?(https===0?'HTTP':https===tls.length?'HTTPS':'HTTP / HTTPS'):['upload','auto'].includes(host.https?.mode)?'HTTPS':'HTTP';const targets=(record.draft.proxies||[]).map(rule=>rule.to||rule.toApp||'').filter(Boolean);const rewrites=host.rewrites||[];return `<tr><td><button type="button" class="host-name host-entry" data-edit="${esc(host.id)}"><strong>${esc(record.draft.domains[0])}</strong><span class="muted">${esc(targets.join('；')||Object.values(record.draft.statics||{}).join('；')||'尚无代理目标')}</span></button></td><td><span class="badge">${esc(protocol)}</span></td><td>${host.proxies?.length||'—'}</td><td>${rewrites.filter(rule=>!(rule.to||rule.toPath||'').includes('://')).length||'—'}</td><td>${rewrites.filter(rule=>(rule.to||rule.toPath||'').includes('://')).length||'—'}</td><td>${Object.keys(host.statics||{}).length||'—'}</td><td>${host.limits?.filter(rule=>rule.enabled).length||'—'}</td><td><span class="badge ${draft||!applied?'warn':host.enabled?'good':''}">${esc(state)}</span></td>${renderTestColumns(monitorStatuses[host.id])}</tr>`}).join('');$('hostRows').querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>openHost(hosts.find(record=>record.draft.id===button.dataset.edit)))}
 function newHost(){openHost({revision:0,version:0,draft:{id:newID(),name:'',domains:[],enabled:true,https:{mode:'adaptive',redirect:'auto',force:false},proxies:[],rewrites:[],statics:{},limits:[],monitor:{configured:true,enabled:true,path:'/healthz',expectedStatus:200}},current:null,history:[]})}
@@ -58,24 +58,175 @@ function renderHistory(){$('historyRows').innerHTML=[...(current.history||[])].r
 async function showEvents(){const events=await api('events');$('eventRows').innerHTML=events.map(event=>`<tr><td>${esc(new Date(event.time).toLocaleString())}</td><td>${esc(event.type)}</td><td>${esc(event.hostID||event.hostId||'—')}<br><span class="muted">${esc(event.ruleID||event.ruleId||'')}</span></td><td>${esc(event.action)}${event.version?' · v'+event.version:''}</td><td>${esc(event.message||event.actor||'—')}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">尚无管理日志</td></tr>'}
 async function showSettings(){const [settings,online]=await Promise.all([api('settings'),api('nodes')]);$('nodeRows').innerHTML=online.map(node=>`<tr><td>${esc(node.id)}</td><td>${node.revision}</td><td>${esc(new Date(node.lastSeen).toLocaleString())}</td><td><span class="badge ${node.error?'bad':'good'}">${esc(node.error||'正常')}</span></td></tr>`).join('');const items=[['分片调度',String(settings.affinity?.shardTables||0)+' 张表；主节点 '+(settings.affinity?.shardLeader||'无需调度')],['分片就绪',settings.affinity?.shardReady===false?'同步中':'已就绪'],['保持同步',settings.affinity?.error?'同步异常：'+settings.affinity.error:settings.affinity?.ready?'已就绪':'同步中'],['保持映射',String(settings.affinity?.entries||0)+' 条；待同步 '+String(settings.affinity?.pending||0)+' 条'],['保持冲突',String(settings.affinity?.conflicts||0)+' 次（保留各节点已有归属）'],['监听',settings.listen||'自动选择'],['管理地址',settings.adminDisabled?'已关闭':settings.adminListen],['计数部署',settings.cluster?'集群（Redis）':'单机'],['监控频率','默认每 60 秒检查；页面每 30 秒刷新'],['监控存储',(settings.cluster?'Redis':'本机文件')+' · 每 Host 最近 10 条检查 + 24 小时/30 天统计'],['运行日志保留',(settings.logRetentionDays||30)+' 天（仅清理本应用日期日志）'],['客户端 IP',JSON.stringify(settings.clientIP)],['自动证书',settings.acmeAcceptTerms?'已接受 ACME 条款':'未启用'],['证书邮箱',settings.acmeEmail||'未配置'],['证书服务',settings.acmeDirectory||'Let’s Encrypt production']];$('settingsList').innerHTML=items.map(([key,value])=>`<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('');}
 
-async function page(name){document.querySelectorAll('[data-page]').forEach(button=>button.classList.toggle('active',button.dataset.page===name));for(const value of ['hosts','certificates','events','settings','keys','registry','monitor'])$(value+'Page').classList.toggle('hidden',value!==name);$('toolbar').classList.toggle('hidden',name!=='hosts');$('pageTitle').textContent={hosts:'Hosts',certificates:'证书',events:'管理日志',settings:'设置',keys:'API 接入',registry:'服务发现',monitor:'监控'}[name];$('pageSubtitle').textContent={hosts:'围绕一个 Host，管理路由、HTTPS 与请求额度。',certificates:'集中管理证书，每个域名自动选择有效证书。',events:'查看变更记录，解释每一次限流决策。',settings:'查看节点、代理信任边界和管理员密码设置方式。',keys:'管理程序授权和接入说明。',registry:'查看注册中心的服务、节点与心跳。',monitor:'查看定时检查历史，管理故障与恢复报警。'}[name];if(name==='hosts')await refreshHosts();if(name==='certificates')await showCertificates();if(name==='events')await showEvents();if(name==='settings')await showSettings();if(name==='keys')await showKeys();else clearKeySecret();if(name==='registry')await showRegistry();if(name==='monitor')await showMonitor()}
+const gatewayPages=['hosts','certificates','events','settings','keys','registry','monitor'];
+const resourceDialogs={keys:'keyDialog',certificates:'libraryDialog'};
+function gatewayRoute(){
+  const hash=new URLSearchParams(location.hash.slice(1));
+  const name=hash.get('gatewayPage');
+  return {name:gatewayPages.includes(name)?name:'hosts',action:hash.get('gatewayAction'),id:hash.get('gatewayID')};
+}
+function gatewayHash(name,action,id){
+  const hash=new URLSearchParams(location.hash.slice(1));
+  hash.set('gatewayPage',name);
+  hash.delete('gatewayAction');
+  hash.delete('gatewayID');
+  if(action)hash.set('gatewayAction',action);
+  if(id)hash.set('gatewayID',id);
+  return '#'+hash.toString();
+}
+function navigatePage(name,action,id){
+  const hash=gatewayHash(name,action,id);
+  if(location.hash===hash)return;
+  history.pushState(action?{gatewayDialog:true}:null,'',hash);
+  return restorePage();
+}
+function closeResource(){
+  const {name}=gatewayRoute();
+  const dialog=$(resourceDialogs[name]);
+  if(dialog?.open)dialog.close();
+  if(history.state?.gatewayDialog)history.back();
+  else{
+    history.replaceState(null,'',gatewayHash(name));
+    run(restorePage);
+  }
+}
+let gatewayRouteRequest=0;
+async function restorePage(){
+  const request=++gatewayRouteRequest;
+  const {name,action,id}=gatewayRoute();
+  for(const dialogID of Object.values(resourceDialogs)){
+    const dialog=$(dialogID);
+    if(dialog.open)dialog.close();
+  }
+  const data=await page(name);
+  if(request!==gatewayRouteRequest||!session||!resourceDialogs[name]||!['new','edit'].includes(action))return;
+  const records=name==='keys'?data.keys:data;
+  const record=action==='edit'&&records.find(item=>item.id===id);
+  if(action==='edit'&&!record){
+    history.replaceState(null,'',gatewayHash(name));
+    toast('此记录已不存在');
+    return;
+  }
+  if(name==='keys')editKey(record||null,data.hosts);
+  else openLibrary(record||null);
+}
+if(typeof window!=='undefined')window.addEventListener('hashchange',()=>{if(session)run(restorePage)});
+async function page(name){document.querySelectorAll('[data-page]').forEach(button=>button.classList.toggle('active',button.dataset.page===name));for(const value of ['hosts','certificates','events','settings','keys','registry','monitor'])$(value+'Page').classList.toggle('hidden',value!==name);$('toolbar').classList.toggle('hidden',name!=='hosts');$('pageTitle').textContent={hosts:'Hosts',certificates:'证书',events:'管理日志',settings:'设置',keys:'API 接入',registry:'服务发现',monitor:'监控'}[name];$('pageSubtitle').textContent={hosts:'围绕一个 Host，管理路由、HTTPS 与请求额度。',certificates:'集中管理证书，每个域名自动选择有效证书。',events:'查看变更记录，解释每一次限流决策。',settings:'查看节点、代理信任边界和管理员密码设置方式。',keys:'管理程序授权和接入说明。',registry:'查看注册中心的服务、节点与心跳。',monitor:'查看定时检查历史，管理故障与恢复报警。'}[name];if(name==='hosts')await refreshHosts();if(name==='certificates'){clearKeySecret();return showCertificates()};if(name==='events')await showEvents();if(name==='settings')await showSettings();if(name==='keys')return showKeys();clearKeySecret();if(name==='registry')await showRegistry();if(name==='monitor')await showMonitor()}
 async function run(action){try{await action()}catch(error){const id=$('editor').open?'editorMessage':null;if(id){$(id).textContent=error.message;$(id).classList.remove('hidden')}else toast(error.message)}}
 $('loginForm').onsubmit=async event=>{event.preventDefault();$('loginError').textContent='';try{session=await api('login',{password:$('loginPassword').value});$('loginPassword').value='';await enter()}catch(error){$('loginError').textContent=error.message}};
-$('logout').onclick=()=>run(async()=>{await api('logout',{});showLogin()});document.querySelectorAll('[data-page]').forEach(button=>button.onclick=()=>run(()=>page(button.dataset.page)));document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>selectTab(button.dataset.tab));$('newHost').onclick=newHost;$('emptyCreate').onclick=newHost;$('search').oninput=renderHosts;$('closeEditor').onclick=()=>$('editor').close();$('httpsMode').onchange=certificateMode;$('addRoute').onclick=()=>openRuleEditor('route');$('addLimit').onclick=()=>openRuleEditor('limit');$('saveDraft').onclick=()=>run(save);$('publishHost').onclick=()=>run(publish);$('deleteHost').onclick=()=>run(async()=>{if(!await confirmAction('移入回收站','此 Host 将退出托管配置，草稿、发布配置和历史保留，可在回收站恢复。','这会影响线上请求；同域名本地 / 旧 Redis 配置（如果存在）仍可能生效。','移入回收站'))return;await api('delete',{host:{id:current.draft.id},revision:current.revision});$('editor').close();await refreshHosts()});$('uploadCertificate').onclick=()=>run(async()=>{const certificate=$('certificateFile').files[0],key=$('keyFile').files[0];if(!certificate||!key)throw Error('请选择证书和私钥文件');if(certificate.size>262144||key.size>65536)throw Error('证书或私钥文件过大');await save();current=await api('certificate',{host:{id:current.draft.id},revision:current.revision,certificate:await certificate.text(),key:await key.text()});$('certificateFile').value='';$('keyFile').value='';$('certificateSummary').textContent='证书已保存到草稿，发布后生效。';updateEditorStatus();toast('证书已加密保存')});$('previewHost').onclick=()=>run(openTests);$('closePreview').onclick=()=>$('preview').close();$('configTestTab').onclick=()=>selectTestTab('config');$('businessTestTab').onclick=()=>selectTestTab('business');$('retestConfig').onclick=checkConfiguration;$('previewForm').onsubmit=event=>{event.preventDefault();testUpstream()};$('resetTestParams').onclick=()=>{resetTestParameters();testUpstream()};$('refreshEvents').onclick=()=>run(showEvents);$('refreshSettings').onclick=()=>run(showSettings);$('export').onclick=()=>run(async()=>{const records=await api('export');const url=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='gateway-hosts.json';link.click();URL.revokeObjectURL(url)});$('import').onclick=()=>$('importFile').click();$('importFile').onchange=()=>run(async()=>{const file=$('importFile').files[0];if(!file)return;if(file.size>1048576)throw Error('导入文件不得超过 1 MiB');const records=JSON.parse(await file.text());if(!Array.isArray(records))throw Error('请选择 Host 导出文件');for(const record of records){const host=record.draft||record;const existing=hosts.find(item=>item.draft.id===host.id);await api('draft',{host,revision:existing?.revision||0})}$('importFile').value='';await refreshHosts();toast('配置已导入草稿；上传证书的私钥需重新提供')});
+$('logout').onclick=()=>run(async()=>{await api('logout',{});showLogin()});document.querySelectorAll('[data-page]').forEach(button=>button.onclick=()=>run(()=>navigatePage(button.dataset.page)));document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>selectTab(button.dataset.tab));$('newHost').onclick=newHost;$('emptyCreate').onclick=newHost;$('search').oninput=renderHosts;$('closeEditor').onclick=()=>$('editor').close();$('httpsMode').onchange=certificateMode;$('addRoute').onclick=()=>openRuleEditor('route');$('addLimit').onclick=()=>openRuleEditor('limit');$('saveDraft').onclick=()=>run(save);$('publishHost').onclick=()=>run(publish);$('deleteHost').onclick=()=>run(async()=>{if(!await confirmAction('移入回收站','此 Host 将退出托管配置，草稿、发布配置和历史保留，可在回收站恢复。','这会影响线上请求；同域名本地 / 旧 Redis 配置（如果存在）仍可能生效。','移入回收站'))return;await api('delete',{host:{id:current.draft.id},revision:current.revision});$('editor').close();await refreshHosts()});$('uploadCertificate').onclick=()=>run(async()=>{const certificate=$('certificateFile').files[0],key=$('keyFile').files[0];if(!certificate||!key)throw Error('请选择证书和私钥文件');if(certificate.size>262144||key.size>65536)throw Error('证书或私钥文件过大');await save();current=await api('certificate',{host:{id:current.draft.id},revision:current.revision,certificate:await certificate.text(),key:await key.text()});$('certificateFile').value='';$('keyFile').value='';$('certificateSummary').textContent='证书已保存到草稿，发布后生效。';updateEditorStatus();toast('证书已加密保存')});$('previewHost').onclick=()=>run(openTests);$('closePreview').onclick=()=>$('preview').close();$('configTestTab').onclick=()=>selectTestTab('config');$('businessTestTab').onclick=()=>selectTestTab('business');$('retestConfig').onclick=checkConfiguration;$('previewForm').onsubmit=event=>{event.preventDefault();testUpstream()};$('resetTestParams').onclick=()=>{resetTestParameters();testUpstream()};$('refreshEvents').onclick=()=>run(showEvents);$('refreshSettings').onclick=()=>run(showSettings);$('export').onclick=()=>run(async()=>{const records=await api('export');const url=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='gateway-hosts.json';link.click();URL.revokeObjectURL(url)});$('import').onclick=()=>$('importFile').click();$('importFile').onchange=()=>run(async()=>{const file=$('importFile').files[0];if(!file)return;if(file.size>1048576)throw Error('导入文件不得超过 1 MiB');const records=JSON.parse(await file.text());if(!Array.isArray(records))throw Error('请选择 Host 导出文件');for(const record of records){const host=record.draft||record;const existing=hosts.find(item=>item.draft.id===host.id);await api('draft',{host,revision:existing?.revision||0})}$('importFile').value='';await refreshHosts();toast('配置已导入草稿；上传证书的私钥需重新提供')});
 
+function openLibrary(entry){resetLibrary();editingCertificate=entry;if(entry){$('libraryMode').value=entry.mode;$('libraryDomains').value=entry.domains.join(', ');$('libraryTitle').textContent='替换 / 编辑证书';libraryMode()}$('libraryError').classList.add('hidden');$('libraryDialog').showModal()}
 function resetLibrary(){editingCertificate=null;$('libraryForm').reset();$('libraryTitle').textContent='添加证书';libraryMode()}
 function libraryMode(){$('libraryUpload').classList.toggle('hidden',$('libraryMode').value!=='upload');$('libraryAuto').classList.toggle('hidden',$('libraryMode').value!=='auto')}
-async function showCertificates(){const [entries,acme,settings]=await Promise.all([api('certificates'),api('acme'),api('settings')]);$('certificateDeployment').classList.toggle('hidden',!settings.cluster);$('certificateDeployment').textContent='证书存储加密由 Gateway 自动管理，无需配置额外密钥。Redis 模式自动共享，各节点使用同一份密钥。';library=entries;acmeRevision=acme.revision;$('acmeEmail').value=acme.settings.email||'';$('acmeDirectory').value=acme.settings.directory||'';$('acmeTerms').checked=!!acme.settings.acceptTerms;$('certificateRows').innerHTML=entries.map(entry=>`<tr><td><strong>${esc(entry.domains.join(', ')||entry.id)}</strong></td><td>${entry.mode==='auto'?'自动签发':'上传'}</td><td>${esc({valid:'有效',expired:'已过期',pending:'等待签发','not yet valid':'尚未生效'}[entry.info.state]||entry.info.state)}</td><td>${entry.info.expires?esc(new Date(entry.info.expires).toLocaleString()):'—'}</td><td><button type="button" data-edit-certificate="${esc(entry.id)}">替换 / 编辑</button>${entry.mode==='auto'?`<button type="button" data-issue-certificate="${esc(entry.id)}">申请</button>`:''}<button type="button" data-delete-certificate="${esc(entry.id)}" class="danger">删除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">尚无证书。没有证书的 Host 自动使用 HTTP。</td></tr>';$('certificateRows').querySelectorAll('[data-edit-certificate]').forEach(button=>button.onclick=()=>{editingCertificate=library.find(entry=>entry.id===button.dataset.editCertificate);$('libraryMode').value=editingCertificate.mode;$('libraryDomains').value=editingCertificate.domains.join(', ');$('libraryCertificateFile').value='';$('libraryKeyFile').value='';$('libraryTitle').textContent='替换 / 编辑证书';libraryMode()});$('certificateRows').querySelectorAll('[data-delete-certificate]').forEach(button=>button.onclick=()=>run(async()=>{const entry=library.find(item=>item.id===button.dataset.deleteCertificate);if(!await confirmAction('删除证书','使用该证书的域名将寻找其他有效证书；找不到时恢复 HTTP。','','删除'))return;await api('certificates/delete',{certificate:{id:entry.id},revision:entry.revision});resetLibrary();await showCertificates()}));$('certificateRows').querySelectorAll('[data-issue-certificate]').forEach(button=>button.onclick=()=>run(async()=>{await api('certificates/issue',{certificate:{id:button.dataset.issueCertificate}});toast('申请已开始，可在事件中查看进度；完成后刷新证书列表')}))}
-$('libraryMode').onchange=libraryMode;$('clearCertificate').onclick=resetLibrary;$('refreshCertificates').onclick=()=>run(showCertificates);$('manageCertificates').onclick=()=>run(async()=>{$('editor').close();await page('certificates')});
-$('libraryForm').onsubmit=event=>{event.preventDefault();run(async()=>{const entry={id:editingCertificate?.id||newID(),mode:$('libraryMode').value,domains:$('libraryDomains').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean)};let key='';if(entry.mode==='upload'){const publicFile=$('libraryCertificateFile').files[0],privateFile=$('libraryKeyFile').files[0];if(publicFile||privateFile){if(!publicFile||!privateFile)throw Error('请选择证书和私钥文件');if(publicFile.size>262144||privateFile.size>65536)throw Error('证书或私钥文件过大');entry.certificate=await publicFile.text();key=await privateFile.text();if(!entry.certificate.includes('-----BEGIN CERTIFICATE-----'))throw Error('证书栏需要证书文件（.crt / .pem），请勿上传私钥');if(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(key))throw Error('私钥栏需要私钥文件（通常为 .key），请勿上传证书 PEM')}else if(editingCertificate?.mode!=='upload')throw Error('请选择证书和私钥文件')}const saved=await api('certificates/save',{certificate:entry,key,revision:editingCertificate?.revision||0});resetLibrary();if(saved.mode==='auto')await api('certificates/issue',{certificate:{id:saved.id}});await showCertificates();toast(saved.mode==='auto'?'已保存并开始申请，进度见事件':'证书已保存，匹配的 Host 自动生效')})};
+async function showCertificates(){const [entries,acme,settings]=await Promise.all([api('certificates'),api('acme'),api('settings')]);$('certificateDeployment').classList.toggle('hidden',!settings.cluster);$('certificateDeployment').textContent='证书存储加密由 Gateway 自动管理，无需配置额外密钥。Redis 模式自动共享，各节点使用同一份密钥。';library=entries;acmeRevision=acme.revision;$('acmeEmail').value=acme.settings.email||'';$('acmeDirectory').value=acme.settings.directory||'';$('acmeTerms').checked=!!acme.settings.acceptTerms;$('certificateRows').innerHTML=entries.map(entry=>`<tr><td><strong>${esc(entry.domains.join(', ')||entry.id)}</strong></td><td>${entry.mode==='auto'?'自动签发':'上传'}</td><td>${esc({valid:'有效',expired:'已过期',pending:'等待签发','not yet valid':'尚未生效'}[entry.info.state]||entry.info.state)}</td><td>${entry.info.expires?esc(new Date(entry.info.expires).toLocaleString()):'—'}</td><td><button type="button" data-edit-certificate="${esc(entry.id)}">替换 / 编辑</button>${entry.mode==='auto'?`<button type="button" data-issue-certificate="${esc(entry.id)}">申请</button>`:''}<button type="button" data-delete-certificate="${esc(entry.id)}" class="danger">删除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">尚无证书。没有证书的 Host 自动使用 HTTP。</td></tr>';$('certificateRows').querySelectorAll('[data-edit-certificate]').forEach(button=>button.onclick=()=>run(()=>navigatePage('certificates','edit',button.dataset.editCertificate)));$('certificateRows').querySelectorAll('[data-delete-certificate]').forEach(button=>button.onclick=()=>run(async()=>{const entry=library.find(item=>item.id===button.dataset.deleteCertificate);if(!await confirmAction('删除证书','使用该证书的域名将寻找其他有效证书；找不到时恢复 HTTP。','','删除'))return;await api('certificates/delete',{certificate:{id:entry.id},revision:entry.revision});resetLibrary();await showCertificates()}));$('certificateRows').querySelectorAll('[data-issue-certificate]').forEach(button=>button.onclick=()=>run(async()=>{await api('certificates/issue',{certificate:{id:button.dataset.issueCertificate}});toast('申请已开始，可在事件中查看进度；完成后刷新证书列表')}));return entries}
+$('libraryMode').onchange=libraryMode;$('clearCertificate').onclick=()=>run(()=>navigatePage('certificates','new'));$('refreshCertificates').onclick=()=>run(showCertificates);$('manageCertificates').onclick=()=>run(async()=>{$('editor').close();await navigatePage('certificates')});
+$('libraryForm').onsubmit=event=>{event.preventDefault();submitResource('saveLibrary','libraryError',async()=>{const entry={id:editingCertificate?.id||newID(),mode:$('libraryMode').value,domains:$('libraryDomains').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean)};let key='';if(entry.mode==='upload'){const publicFile=$('libraryCertificateFile').files[0],privateFile=$('libraryKeyFile').files[0];if(publicFile||privateFile){if(!publicFile||!privateFile)throw Error('请选择证书和私钥文件');if(publicFile.size>262144||privateFile.size>65536)throw Error('证书或私钥文件过大');entry.certificate=await publicFile.text();key=await privateFile.text();if(!entry.certificate.includes('-----BEGIN CERTIFICATE-----'))throw Error('证书栏需要证书文件（.crt / .pem），请勿上传私钥');if(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(key))throw Error('私钥栏需要私钥文件（通常为 .key），请勿上传证书 PEM')}else if(editingCertificate?.mode!=='upload')throw Error('请选择证书和私钥文件')}const saved=await api('certificates/save',{certificate:entry,key,revision:editingCertificate?.revision||0});closeResource();if(saved.mode==='auto')await api('certificates/issue',{certificate:{id:saved.id}});toast(saved.mode==='auto'?'已保存并开始申请，进度见事件':'证书已保存，匹配的 Host 自动生效')})};
 $('acmeForm').onsubmit=event=>{event.preventDefault();run(async()=>{await api('acme',{settings:{email:$('acmeEmail').value.trim(),directory:$('acmeDirectory').value.trim(),acceptTerms:$('acmeTerms').checked},revision:acmeRevision});await showCertificates();toast('自动签发设置已保存，无需重启')})};
 
 let keyRevision=0;
-function clearKeySecret(){$('keySecret').value='';$('keySecretBox').classList.add('hidden')}
-async function copyText(text){try{await navigator.clipboard.writeText(text);toast('已复制')}catch{const box=document.createElement('textarea');box.value=text;document.body.append(box);box.select();const copied=document.execCommand('copy');box.remove();if(!copied)throw Error('请手动选择文本复制');toast('已复制')}}
-async function showKeys(){const result=await api('keys');keyRevision=result.revision;$('keyRows').innerHTML=result.keys.map(key=>`<tr><td>${esc(key.name)}<br><code>${esc(key.id)}</code></td><td>${esc(key.hostIDs.join(', '))}<br>${esc(key.permissions.join(', '))}</td><td>${key.expires.startsWith('0001-')?'永久':esc(new Date(key.expires).toLocaleString())}<br>本节点最近认证：${!key.lastUsed||key.lastUsed.startsWith('0001-')?'—':esc(new Date(key.lastUsed).toLocaleString())}</td><td><button type="button" data-revoke-key="${esc(key.id)}" class="danger">撤销</button></td></tr>`).join('')||'<tr><td colspan="4">尚无 API Key</td></tr>';$('keyRows').querySelectorAll('[data-revoke-key]').forEach(button=>button.onclick=()=>run(async()=>{if(!await confirmAction('撤销 API Key','此密钥的后续调用将被拒绝。','','撤销'))return;await api('keys/revoke',{id:button.dataset.revokeKey,revision:keyRevision});clearKeySecret();await showKeys()}))}
-$('keyForm').onsubmit=event=>{event.preventDefault();run(async()=>{clearKeySecret();const result=await api('keys/create',{name:$('keyName').value.trim(),hostIDs:$('keyHosts').value.split(',').map(v=>v.trim()).filter(Boolean),permissions:Array.from(document.querySelectorAll('[name="keyPermission"]:checked')).map(v=>v.value),expires:$('keyExpires').value?new Date($('keyExpires').value).toISOString():'0001-01-01T00:00:00Z',revision:keyRevision});$('keySecret').value=result.token;$('keySecretBox').classList.remove('hidden');await showKeys()})};
-$('refreshKeys').onclick=()=>run(showKeys);$('copyKey').onclick=()=>run(()=>copyText($('keySecret').value));$('clearKey').onclick=clearKeySecret;
+function clearKeySecret(){$('keySecret').value='';$('keyCopyStatus').textContent='';if($('keySecretBox').open)$('keySecretBox').close()}
+async function copyText(text){try{await navigator.clipboard.writeText(text);toast('已复制')}catch{const box=document.createElement('textarea');box.value=text;(document.querySelector('dialog[open]:modal')||document.body).append(box);box.select();const copied=document.execCommand('copy');box.remove();if(!copied)throw Error('请手动选择文本复制');toast('已复制')}}
+let editingKeyID='',editingKeyRevision=0;
+const keyPermissionLabels={read:'读',write:'写',admin:'管理',draft:'草稿 / 预览',publish:'发布 / 回滚',delete:'删除'};
+function syncKeyScope(){
+  const admin=$('keyForm').querySelector('[value="admin"]').checked;
+  if(admin)$('keyAllHosts').checked=true;
+  $('keySelectedHosts').disabled=admin;
+  $('keyAdminScope').classList.toggle('hidden',!admin);
+  $('keyHosts').classList.toggle('hidden',$('keyAllHosts').checked);
+}
+function editKey(key,records){
+  $('keyForm').reset();
+  editingKeyID=key?.id||'';
+  editingKeyRevision=keyRevision;
+  $('keyName').disabled=Boolean(key);
+  $('keyExpires').disabled=Boolean(key);
+  $('keyTitle').textContent=key?'编辑 API Key':'创建 API Key';
+  $('keyError').classList.add('hidden');
+  $('keySubmit').textContent=key?'保存权限与范围':'创建 Key';
+  const selected=new Set(key?.hostIDs.filter(id=>id!=='*'));
+  const options=new Map(records.map(({draft})=>[draft.id,draft.domains.join(', ')||draft.name||draft.id]));
+  for(const id of selected)if(!options.has(id))options.set(id,id+'（当前不可用）');
+  $('keyHosts').innerHTML=[...options].map(([id,label])=>`<label><input name="keyHost" type="checkbox" value="${esc(id)}" ${selected.has(id)?'checked':''}> <span>${esc(label)}</span></label>`).join('')||'<p class="muted">暂无可选 Host</p>';
+  const permissions=key?.permissions||[];
+  const legacy=permissions.filter(permission=>['draft','publish','delete'].includes(permission));
+  $('keyLegacyPermissions').classList.toggle('hidden',!legacy.length);
+  $('keyLegacyPermissions').textContent=legacy.length?'现有旧权限：'+legacy.map(permission=>keyPermissionLabels[permission]).join('、')+'。保存将按上方勾选项更新。':'';
+  if(key){
+    $('keyName').value=key.name;
+    $('keyAllHosts').checked=key.hostIDs.includes('*');
+    $('keySelectedHosts').checked=!$('keyAllHosts').checked;
+    $('keyForm').querySelectorAll('[name="keyPermission"]').forEach(box=>{
+      box.checked=permissions.includes(box.value)||(box.value==='write'&&permissions.includes('draft')&&permissions.includes('publish'));
+    });
+  }
+  syncKeyScope();
+  $('keyDialog').showModal();
+}
+$('keyAllHosts').onchange=$('keySelectedHosts').onchange=syncKeyScope;
+$('keyForm').querySelector('[value="admin"]').onchange=syncKeyScope;
+$('newKey').onclick=()=>run(()=>navigatePage('keys','new'));
+$('keyCancel').onclick=$('keyClose').onclick=$('closeLibrary').onclick=$('cancelLibrary').onclick=closeResource;
+for(const id of Object.values(resourceDialogs))$(id).oncancel=event=>{event.preventDefault();closeResource()};
+async function submitResource(buttonID,errorID,action){
+  const button=$(buttonID);
+  if(button.disabled)return;
+  button.disabled=true;
+  $(errorID).classList.add('hidden');
+  try{await action()}catch(error){$(errorID).textContent=error.message;$(errorID).classList.remove('hidden')}
+  finally{button.disabled=false}
+}
+
+async function showKeys(){
+  const [result,records]=await Promise.all([api('keys'),api('hosts')]);
+  keyRevision=result.revision;
+  const domains=new Map(records.map(({draft})=>[draft.id,draft.domains.join(', ')||draft.name||draft.id]));
+  $('keyRows').innerHTML=result.keys.map(key=>`<tr><td>${esc(key.name)}<br><code>${esc(key.id)}</code></td><td>${esc(key.hostIDs.includes('*')?'全部 Host':key.hostIDs.map(id=>domains.get(id)||id).join('、'))}<br>${esc(key.permissions.map(permission=>keyPermissionLabels[permission]||permission).join(', '))}</td><td>${key.expires.startsWith('0001-')?'永久':esc(new Date(key.expires).toLocaleString())}<br>本节点最近认证：${!key.lastUsed||key.lastUsed.startsWith('0001-')?'—':esc(new Date(key.lastUsed).toLocaleString())}</td><td><button type="button" data-copy-key="${esc(key.id)}" ${key.copyable?'':'disabled title="此密钥不可复制"'}>复制密钥</button> <button type="button" data-edit-key="${esc(key.id)}">编辑</button> <button type="button" data-revoke-key="${esc(key.id)}" class="danger">撤销</button></td></tr>`).join('')||'<tr><td colspan="4">尚无 API Key</td></tr>';
+  $('keyRows').querySelectorAll('[data-copy-key]').forEach(button=>button.onclick=()=>run(async()=>{
+    const key=result.keys.find(entry=>entry.id===button.dataset.copyKey);
+    const {token}=await api('keys/copy',{id:key.id});
+    try{await copyText(token)}catch{showKeySecret(token)}
+  }));
+  $('keyRows').querySelectorAll('[data-edit-key]').forEach(button=>button.onclick=()=>run(()=>navigatePage('keys','edit',button.dataset.editKey)));
+  $('keyRows').querySelectorAll('[data-revoke-key]').forEach(button=>button.onclick=()=>run(async()=>{
+    if(!await confirmAction('撤销 API Key','此密钥的后续调用将被拒绝。','','撤销'))return;
+    await api('keys/revoke',{id:button.dataset.revokeKey,revision:keyRevision});
+    clearKeySecret();
+    await showKeys();
+  }));
+  return {keys:result.keys,hosts:records};
+}
+$('keyForm').onsubmit=event=>{
+  event.preventDefault();
+  submitResource('keySubmit','keyError',async()=>{
+    const hostIDs=$('keyAllHosts').checked?['*']:Array.from($('keyHosts').querySelectorAll('input:checked'),box=>box.value);
+    const permissions=Array.from($('keyForm').querySelectorAll('[name="keyPermission"]:checked'),box=>box.value);
+    if(!permissions.length)throw Error('请选择权限');
+    if(!hostIDs.length)throw Error('请至少选择一个 Host');
+    if(editingKeyID){
+      await api('keys/update',{id:editingKeyID,hostIDs,permissions,revision:editingKeyRevision});
+    }else{
+      const result=await api('keys/create',{name:$('keyName').value.trim(),hostIDs,permissions,expires:$('keyExpires').value?new Date($('keyExpires').value).toISOString():'0001-01-01T00:00:00Z',revision:keyRevision});
+      closeResource();
+      showKeySecret(result.token);
+      return;
+    }
+    closeResource();
+  });
+};
+function showKeySecret(token){
+  $('keySecret').value=token;
+  $('keyCopyStatus').textContent='';
+  $('keySecretBox').showModal();
+}
+$('refreshKeys').onclick=()=>run(showKeys);
+$('copyKey').onclick=async()=>{
+  try{await copyText($('keySecret').value);$('keyCopyStatus').textContent='已复制密钥'}
+  catch{$('keySecret').focus();$('keySecret').select();$('keyCopyStatus').textContent='请复制已选中的密钥'}
+};
+$('clearKey').onclick=clearKeySecret;
+$('keySecretBox').onclose=clearKeySecret;
 $('copyAPIInstructions').onclick=()=>run(()=>copyText(`Gateway 管理 API：${location.origin}/api/v1/\n先读取完整指引：${location.origin}/api-guide.txt\n认证 Authorization: Bearer <API_KEY>；密钥单独配置。\n读取 revision → 保存草稿 → 预览 → 发布 → 检查节点确认。409 时重新读取核对。程序必须能访问该管理地址。`));
 let businessTestStarted=false,testGeneration=0,configurationRequest=0,upstreamController=null;
 function setTestResult(id,state,title,detail=''){const box=$(id);box.className='test-result '+state;box.replaceChildren();const heading=document.createElement('strong');heading.textContent=title;box.append(heading);if(detail){const text=document.createElement('p');text.textContent=detail;box.append(text)}}

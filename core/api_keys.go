@@ -1,12 +1,12 @@
 package gateway
 
 import (
-	goCrypto "github.com/api-go/crypto"
-	"github.com/api-go/encoding"
-	"github.com/api-go/safe"
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	goCrypto "github.com/api-go/crypto"
+	"github.com/api-go/encoding"
+	"github.com/api-go/safe"
 	"net/http"
 	"slices"
 	"sort"
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// APIKey contains public authorization metadata; Hash is internal persisted data and never returned by HTTP.
+// APIKey stores authorization metadata, an authentication digest and the encrypted token.
 type APIKey struct {
 	ID          string
 	Name        string
@@ -24,6 +24,8 @@ type APIKey struct {
 	LastUsed    time.Time // Last successful authentication on this node; not persisted.
 	Created     time.Time
 	Hash        string
+	SealedToken string
+	Copyable    bool // Set only in management responses.
 }
 type apiKeyInput struct {
 	Name        string
@@ -45,8 +47,7 @@ func (m *Manager) handleAPIKeys(w http.ResponseWriter, r *http.Request, actor st
 		entries := []APIKey{}
 		for _, key := range m.state.APIKeys {
 			key.LastUsed = m.keyUsage[key.ID]
-			key.Hash = ""
-			entries = append(entries, key)
+			entries = append(entries, publicAPIKey(key))
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Created.Before(entries[j].Created) })
 		writeJSON(w, 200, map[string]any{"keys": entries, "revision": m.state.Revision})
@@ -61,6 +62,10 @@ func (m *Manager) handleAPIKeys(w http.ResponseWriter, r *http.Request, actor st
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	if r.URL.Path == "/api/keys/copy" {
+		m.copyAPIKeyLocked(w, r, input.ID)
+		return
+	}
 	if input.Revision != m.state.Revision {
 		http.Error(w, ErrConflict.Error(), 409)
 		return
@@ -72,16 +77,20 @@ func (m *Manager) handleAPIKeys(w http.ResponseWriter, r *http.Request, actor st
 	var token string
 	var entry APIKey
 	switch r.URL.Path {
-	case "/api/keys/create":
-		if len(next.APIKeys) >= 100 || strings.TrimSpace(input.Name) == "" || len(input.Name) > 100 || len(input.Permissions) == 0 || len(input.Permissions) > 4 || len(input.HostIDs) == 0 || len(input.HostIDs) > 100 || (apiKeyHasExpiry(input.Expires) && !input.Expires.After(time.Now())) {
+	case "/api/keys/create", "/api/keys/update":
+		if len(input.Permissions) == 0 || len(input.Permissions) > 6 || len(input.HostIDs) == 0 || len(input.HostIDs) > 100 {
 			http.Error(w, "invalid API key settings", 400)
 			return
 		}
 		for _, permission := range input.Permissions {
-			if !slices.Contains([]string{"read", "draft", "publish", "delete"}, permission) {
+			if !slices.Contains([]string{"read", "draft", "publish", "delete", "admin", "write"}, permission) {
 				http.Error(w, "invalid permission", 400)
 				return
 			}
+		}
+		if slices.Contains(input.Permissions, "admin") && !slices.Contains(input.HostIDs, "*") {
+			http.Error(w, "admin permission requires wildcard Host scope", 400)
+			return
 		}
 		for _, id := range input.HostIDs {
 			if id == "" || len(id) > 80 || (id != "*" && strings.ContainsAny(id, "/:* \t\r\n")) {
@@ -89,13 +98,34 @@ func (m *Manager) handleAPIKeys(w http.ResponseWriter, r *http.Request, actor st
 				return
 			}
 		}
+		if r.URL.Path == "/api/keys/update" {
+			var exists bool
+			entry, exists = next.APIKeys[input.ID]
+			if !exists {
+				http.NotFound(w, r)
+				return
+			}
+			entry.Permissions = input.Permissions
+			entry.HostIDs = input.HostIDs
+			next.APIKeys[entry.ID] = entry
+			break
+		}
+		if len(next.APIKeys) >= 100 || strings.TrimSpace(input.Name) == "" || len(input.Name) > 100 || (apiKeyHasExpiry(input.Expires) && !input.Expires.After(time.Now())) {
+			http.Error(w, "invalid API key settings", 400)
+			return
+		}
 		id := encoding.Hex(safe.MakeSafeToken(12))
 		secret := safe.MakeSafeToken(32)
 		defer safe.ZeroMemory(secret)
 		token = "gw_" + id + "_" + encoding.Hex(secret)
 		raw := []byte(token)
 		defer safe.ZeroMemory(raw)
-		entry = APIKey{ID: id, Name: strings.TrimSpace(input.Name), Permissions: input.Permissions, HostIDs: input.HostIDs, Expires: input.Expires, Created: time.Now(), Hash: goCrypto.SHA256ToHex(raw)}
+		sealed, err := m.seal(raw)
+		if err != nil {
+			http.Error(w, "credential encryption unavailable", 503)
+			return
+		}
+		entry = APIKey{SealedToken: sealed, ID: id, Name: strings.TrimSpace(input.Name), Permissions: input.Permissions, HostIDs: input.HostIDs, Expires: input.Expires, Created: time.Now(), Hash: goCrypto.SHA256ToHex(raw)}
 		next.APIKeys[id] = entry
 	case "/api/keys/revoke":
 		var exists bool
@@ -121,11 +151,44 @@ func (m *Manager) handleAPIKeys(w http.ResponseWriter, r *http.Request, actor st
 	if r.URL.Path == "/api/keys/revoke" {
 		delete(m.keyUsage, input.ID)
 	}
-	entry.Hash = ""
-	writeJSON(w, 200, map[string]any{"key": entry, "token": token, "revision": m.state.Revision})
+	writeJSON(w, 200, map[string]any{"key": publicAPIKey(entry), "token": token, "revision": m.state.Revision})
 }
+func publicAPIKey(key APIKey) APIKey {
+	key.Copyable = key.SealedToken != ""
+	key.Hash = ""
+	key.SealedToken = ""
+	return key
+}
+
+func (m *Manager) copyAPIKeyLocked(w http.ResponseWriter, r *http.Request, id string) {
+	key, exists := m.state.APIKeys[id]
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	if key.SealedToken == "" {
+		http.Error(w, "API key is not available for copying", 409)
+		return
+	}
+	raw, err := m.open(key.SealedToken)
+	if err != nil {
+		http.Error(w, "credential decryption unavailable", 503)
+		return
+	}
+	defer safe.ZeroMemory(raw)
+	if subtle.ConstantTimeCompare([]byte(goCrypto.SHA256ToHex(raw)), []byte(key.Hash)) != 1 {
+		http.Error(w, "credential verification failed", 503)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"token": string(raw)})
+}
+
 func keyAllows(key APIKey, permission, id string) bool {
-	return slices.Contains(key.Permissions, permission) && (slices.Contains(key.HostIDs, "*") || slices.Contains(key.HostIDs, id))
+	allowed := slices.Contains(key.Permissions, permission)
+	if permission == "draft" || permission == "publish" {
+		allowed = allowed || slices.Contains(key.Permissions, "write")
+	}
+	return allowed && (slices.Contains(key.HostIDs, "*") || slices.Contains(key.HostIDs, id))
 }
 func (m *Manager) machineKey(r *http.Request) (APIKey, error) {
 	value := r.Header.Get("Authorization")
@@ -169,6 +232,26 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	action := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	actor := "api-key:" + key.ID
+	if keyAllows(key, "admin", "*") {
+		request := r.Clone(r.Context())
+		request.URL.Path = "/api/" + action
+		m.handleAdminAPI(w, request, actor)
+		return
+	}
+	switch action {
+	case "monitor-status", "monitor-history", "monitor-matrix":
+		if !slices.Contains(key.Permissions, "read") {
+			http.Error(w, "permission denied", 403)
+			return
+		}
+		m.handleMonitor(w, r, func(id string) bool { return id != "" && keyAllows(key, "read", id) })
+		return
+	case "keys", "keys/create", "keys/update", "keys/revoke", "keys/copy", "certificates", "acme", "certificates/save", "certificates/delete", "certificates/issue",
+		"events", "services", "settings", "export", "registry", "alerts", "alerts/save", "alerts/delete", "alerts/test",
+		"check-host", "upstream-test", "monitor-test", "certificate":
+		http.Error(w, "admin permission required", 403)
+		return
+	}
 	if r.Method == "GET" && (action == "hosts" || action == "trash") {
 		if !slices.Contains(key.Permissions, "read") {
 			http.Error(w, "permission denied", 403)

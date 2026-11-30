@@ -101,7 +101,7 @@ The UI provides Hosts, certificates, read-only service discovery, monitoring, ma
 
 Configuration tests run immediately without an upstream request. The business test tab performs a bounded GET without following redirects or consuming quotas. Only domain, path and User Agent preferences are stored in browser LocalStorage; request credentials are not retained there.
 
-API access creates scoped, expiring and revocable keys. The raw token is shown once; authoritative storage keeps only its digest. `Authorization: Bearer <API_KEY>` enables `/api/v1/hosts`, `/nodes`, `/draft`, `/preview`, `/publish`, `/rollback` and `/delete`, subject to Host and operation permissions. A program key cannot manage keys, certificates, monitor scripts or alert bindings. See the [integration guide](core/web/api-guide.txt). Browser administration uses separate Cookie/CSRF authentication; encrypted sessions survive restarts for up to eight hours. Logout and password changes revoke sessions.
+The management listener accepts `Authorization: Bearer <API_KEY>` at `/api/v1/`. Scoped keys can manage authorized Hosts and use `read` to query monitor status, history and matrix data. A key with `admin` permission and a wildcard Host scope can call all dashboard operations, including certificate and ACME management, alert channels, diagnostics, audit events, discovery, exports and key rotation. Bootstrap the first admin key from the dashboard. Permissions and Host scope can be updated in place. The write permission groups draft and publish. Admins can copy stored tokens. See the [integration guide](core/web/api-guide.txt) for routes and request bodies. Browser sessions use Cookie and CSRF authentication.
 
 ## Discovery, monitoring and alerts
 

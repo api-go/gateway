@@ -1,5 +1,13 @@
 # Gateway 验证报告
 
+## v1.5.33 管理 API 验证（2026-11-30）
+
+- `TestAPIKeyManagementParity` 覆盖完整管理 Key 的授权、后台查询、Key 创建、权限和范围修改、撤销，以及监控的 Host 隔离。
+- `TestAPIKeyLegacyCopy` 覆盖只有摘要的 Key 无法复制、正常鉴权及 CSRF 检查。
+- `GOWORK=off` 下全量测试与基准通过。Apple M3 Max 上 `BenchmarkAPIKeyRead` 为 40.26 µs/op，`BenchmarkMonitorCheck` 为 6.73 ms/op。另启用本机 Redis 验证 Key 集群撤销。
+- Chrome 在 320、390 和 1280 像素宽度验证权限和范围横排，以及复制权限与剪贴板行为。
+- `ai/tools/getExports` 不可用，通过 `GOWORK=off go doc ./core APIKey` 与源码核对导出字段。
+
 ## v1.5.32 新建 Host 监控验证（2026-11-27）
 
 - Chrome 隔离夹具通过 26 项验收，覆盖新建 Host 首次保存自动采用已验证的首页、表单与草稿路径一致、手动探测和既有 Host 发布流程。

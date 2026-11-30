@@ -677,6 +677,10 @@ func (m *Manager) cacheManualCheck(host Host, response UpstreamTestResult, err e
 
 // MonitorStatuses includes fresh configuration validation and fingerprint-bound upstream results.
 func (m *Manager) MonitorStatuses() (map[string]HostMonitorStatus, error) {
+	return m.monitorStatuses(nil)
+}
+
+func (m *Manager) monitorStatuses(allowsHost func(string) bool) (map[string]HostMonitorStatus, error) {
 	result := map[string]HostMonitorStatus{}
 	m.mu.Lock()
 	if err := m.loadLocked(); err != nil {
@@ -685,6 +689,10 @@ func (m *Manager) MonitorStatuses() (map[string]HostMonitorStatus, error) {
 	}
 	records := cloneState(m.state).Hosts
 	for id, record := range records {
+		if allowsHost != nil && !allowsHost(id) {
+			delete(records, id)
+			continue
+		}
 		entry := HostMonitorStatus{Monitoring: record.Current != nil && record.Current.Enabled && monitorEnabled(*record.Current)}
 		err := validateHost(record.Draft)
 		if err == nil {
@@ -720,13 +728,13 @@ func (m *Manager) MonitorStatuses() (map[string]HostMonitorStatus, error) {
 	}
 	return result, nil
 }
-func (m *Manager) handleMonitor(w http.ResponseWriter, r *http.Request) {
+func (m *Manager) handleMonitor(w http.ResponseWriter, r *http.Request, allowsHost func(string) bool) {
 	if r.Method != "GET" {
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	if r.URL.Path == "/api/monitor-matrix" {
-		rows, err := m.MonitorMatrix()
+	if strings.HasSuffix(r.URL.Path, "/monitor-matrix") {
+		rows, err := m.monitorMatrix(allowsHost)
 		if err != nil {
 			http.Error(w, "monitor store unavailable", 503)
 			return
@@ -734,8 +742,8 @@ func (m *Manager) handleMonitor(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, rows)
 		return
 	}
-	if r.URL.Path == "/api/monitor-status" {
-		result, err := m.MonitorStatuses()
+	if strings.HasSuffix(r.URL.Path, "/monitor-status") {
+		result, err := m.monitorStatuses(allowsHost)
 		if err != nil {
 			http.Error(w, "monitor history unavailable", 503)
 			return
@@ -744,6 +752,10 @@ func (m *Manager) handleMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.URL.Query().Get("host")
+	if allowsHost != nil && !allowsHost(id) {
+		http.Error(w, "permission denied", 403)
+		return
+	}
 	history, err := m.MonitorHistory(id)
 	if err != nil {
 		http.Error(w, "monitor history unavailable", 503)

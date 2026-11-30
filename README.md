@@ -50,7 +50,7 @@ true 满足本项，false、异常、超时或非布尔返回值不构成放行�
 
 `ACLRule` 新配置字段为 ID、Enabled、Scope、Allow、Mode（enforce 默认/observe）；`ACLGrant` 为 Conditions、Script、TimeoutMS。observe 仅记录判定，不拒绝。最多 100 个范围、每个最多 100 项放行、每组最多 20 个条件。入口执行先于限流、重写、代理、静态资源和 WebSocket 握手，不追溯关闭存量连接。
 
-`NewACL([]ACLRule) (*ACL,error)` 预编译并可并发复用，`ACL.Evaluate(*service.Request) ACLDecision` 返回最终 RuleID/Allowed/Observed/Error。无请求路径 Redis 访问；JS 使用编译执行池。规则参与草稿、发布、回滚、重启和节点同步。公开 Preview 返回 ACL 判定；配置检查、监控路由解析和直接上游测试不执行入口 ACL。API Key 可编辑声明式条件，脚本增删改沿用管理员边界。
+`NewACL([]ACLRule) (*ACL,error)` 预编译并可并发复用，`ACL.Evaluate(*service.Request) ACLDecision` 返回最终 RuleID/Allowed/Observed/Error。无请求路径 Redis 访问；JS 使用编译执行池。规则参与草稿、发布、回滚、重启和节点同步。公开 Preview 返回 ACL 判定；配置检查、监控路由解析和直接上游测试不执行入口 ACL。API Key 可编辑声明式条件，脚本增删改需要管理员会话或 admin Key。
 
 首个开发版的 Action/Conditions/Script 有序规则保留兼容；新 Scope 策略始终先执行，旧 allow 不能绕过新保护范围。后台只对可证明等价的两条 allow→deny 模板转换为单个 Scope/Allow，其他旧配置保留兼容执行。Gateway 保持纯 L7，不引入 L4 模式或系统网络管理。
 
@@ -152,15 +152,15 @@ Redis可访问但Prefix:state丢失时，从有效本地快照原子恢复配置
 
 ## API Key 程序接入（v1.5.17）
 
-后台新增 **API 接入**：创建、撤销命名 Key，指定 Host ID（`*` 为所有 Host，含未来新 ID）、到期时间和 read / draft / publish / delete 权限。密钥只在创建响应显示一次，权威状态仅保存 SHA-256 摘要；列表展示本节点最近成功认证时间，重启清空此时间。Key 管理仅允许管理员会话和 CSRF，不接受程序 Key。
+后台 **API 接入** 支持创建及撤销命名 Key，按域名勾选 Host 或授权全部，并指定到期时间。权威状态保存 SHA-256 摘要及加密密钥。管理员可随时复制（适用于已加密保存的 Key）；列表展示本节点最近成功认证时间。
 
-使用管理监听上的 `/api/v1/` 接口，认证头为 `Authorization: Bearer <API_KEY>`；无需浏览器登录或 CSRF。提供 `GET hosts / nodes` 和 `POST draft / preview / publish / rollback / delete`，复用原 Host 校验、revision、草稿发布及审计；Actor 为 `api-key:<ID>`。Host 列表及节点 versions 按 ID 授权过滤。Key 不授予证书库、设置或其他 Key 的管理权限。Host ID 授权允许修改该 Host 的完整配置，包括域名、代理和静态目录；不是域名或文件目录的沙箱。
+管理监听的 `/api/v1/` 使用 `Authorization: Bearer <API_KEY>`。read / write 权限按 Host ID 授权，write 包含 draft / publish，仍可分别授予，read 也可查询监控状态、历史和矩阵。创建权限为 `admin` 且 Host 范围含 `*` 的 Key 即可调用后台业务接口，包括证书、ACME、报警、探测、审计、发现、导出及 Key 管理。首次从后台创建管理 Key，后续可通过 API 轮换。后台和 API 均可修改已签发 Key 的权限和 Host 范围，原密钥继续有效。API 审计 Actor 为 `api-key:<ID>`。
 
 后台提供“复制接入说明”、查看及下载 `/api-guide.txt`，TXT 无需认证，不包含凭据，含字段、curl 示例、错误码和节点生效检查。说明使用当前浏览器管理地址，程序所在机器必须能访问该地址；密钥单独配置。跨不可信网络通过 HTTPS 受控入口访问。
 
 Key 与现有单机 / Redis 状态一起持久化、备份，凭据变更带全局 revision。每次程序请求从权威存储校验撤销与到期；Redis 不可用时拒绝凭据认证，不使用保留缓存授权。撤销影响后续鉴权，已经通过鉴权的在途请求可能完成。现有 Cookie / CSRF 管理接口保持兼容。
 
-完整程序接入步骤见 [TXT 指引](core/web/api-guide.txt)。新增导出结构 `APIKey` 和 `State.APIKeys` 仅用于状态模型，`Hash` 为内部摘要，不经 HTTP 返回有效值，不应对外序列化原始 State。
+完整程序接入步骤见 [TXT 指引](core/web/api-guide.txt)。新增导出结构 `APIKey` 和 `State.APIKeys` 仅用于状态模型，`Hash` 和 `SealedToken` 为内部凭据字段，管理接口不披露其有效值，不应对外序列化原始 State。
 
 ## 后台与发布
 
@@ -339,7 +339,7 @@ GATEWAY_REDIS_PROCESS_INTEGRATION=1 go test -race -run TestRedisOutage ./core
 
 切换“上游业务测试”首次自动发起真实 GET，显示成功（2xx）、跳转（3xx，未跟随）、认证失败（401/403）或其他错误。可调整域名、路径、User Agent、Header、Cookie 后再次测试；域名/路径/User Agent 按 Host 保存到 LocalStorage，Header/Cookie 不持久化。最长 10 秒、展示前 4096 字节，不消耗网关额度；不会自动转发管理员登录凭据。响应详情默认折叠，连通性不替代完整业务认证及限流验收。
 
-Go API：Manager.TestUpstream(ctx, PreviewInput) 返回 UpstreamTestResult。后台 POST /api/check-host 与 /api/upstream-test 使用管理员 Cookie 和 CSRF，程序 API Key 无此权限。原 POST /api/preview 继续支持按请求参数进行规则预演。
+Go API：Manager.TestUpstream(ctx, PreviewInput) 返回 UpstreamTestResult。配置检查和上游测试可以通过管理员会话或 admin Key 调用。原 POST /api/preview 继续支持按请求参数进行规则预演。
 
 发布只有成功后才关闭窗口并提示成功；失败在编辑窗口内显示并保留内容。重复域名显示所属已发布 Host 和 ID，不能同时发布两个相同域名的 Host。
 
@@ -361,7 +361,7 @@ Go API：Manager.TestUpstream(ctx, PreviewInput) 返回 UpstreamTestResult。后
 
 连续失败达到阈值后通知，恢复再通知，相同已确认状态不重复发送；发送失败在后续检查重试。网络断开、进程退出或存储提交失败时，外部发送与本地记录无法原子提交，不保证恰好一次送达。测试报警按钮会明确确认后发送真实消息。
 
-高级发送函数使用 (event, http)，无需填写标准 Webhook/签名字段，通过 http.request({url, method, headers, payload}) 独立发送，界面可插入钉钉签名示例，可构造 URL、Header、请求体、多个步骤和回执判断；最多 5 次 HTTP 请求，总时间最多 8 秒，至少一次成功请求并返回 {ok:true} 才视为成功。请求和响应各最多 64 KiB。脚本由可信管理员维护，SafeMode 不等于操作系统沙箱。API Key 不可修改监控脚本或通道绑定，改变有加密 Header 的路由时须明确清除/替换凭据。详见 [低代码指引](core/web/lowcode-guide.txt)。
+高级发送函数使用 (event, http)，无需填写标准 Webhook/签名字段，通过 http.request({url, method, headers, payload}) 独立发送，界面可插入钉钉签名示例，可构造 URL、Header、请求体、多个步骤和回执判断；最多 5 次 HTTP 请求，总时间最多 8 秒，至少一次成功请求并返回 {ok:true} 才视为成功。请求和响应各最多 64 KiB。脚本由可信管理员维护，SafeMode 不等于操作系统沙箱。修改监控脚本或通道绑定需要管理员会话或 admin Key。使用 Host 范围的 Key 改变有加密 Header 的路由时须明确清除或替换凭据。详见 [低代码指引](core/web/lowcode-guide.txt)。
 
 新增 Go API：Manager.RegistryServices、ReadRegistryServices、Manager.MonitorStatuses、Manager.MonitorHistory、Manager.MonitorTick、Manager.RunMonitorCheck、Manager.SendAlert；GatewayApp 自动管理监控调度生命周期，直接嵌入 NewManager 时由调用方调度 MonitorTick 并传播取消。状态模型新增 MonitorConfig、MonitorSample、MonitorDomainResult、MonitorOutput、MonitorBucket、MonitorMatrixRow、HostMonitorStatus、AlertChannel、AlertEvent、RegisteredService、RegistryNode。
 
