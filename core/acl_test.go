@@ -1,11 +1,12 @@
 package gateway_test
 
 import (
-	"github.com/api-go/log"
-	"github.com/api-go/redis"
 	"context"
 	"fmt"
+	"github.com/api-go/log"
+	"github.com/api-go/redis"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -371,4 +372,57 @@ func TestACLClusterConvergence(t *testing.T) {
 	if w.Code == 403 {
 		t.Fatal("removed ACL remained active")
 	}
+}
+
+func TestDirectAdministrationUsesPublishedIPHostACL(t *testing.T) {
+	m, _, _ := manager(t)
+	host := baseHost()
+	host.Domains = []string{"192.0.2.30"}
+	host.ACL = []gateway.ACLRule{{ID: "management", Enabled: true, Scope: []gateway.MatchCondition{
+		{Source: "path", Operator: "regex", Value: "^/"},
+	}}}
+	savePublish(t, m, host, 0)
+	for _, tc := range []struct {
+		destination, host string
+		status            int
+	}{
+		{"192.0.2.30", "192.0.2.30:81", 403},
+		{"192.0.2.30", "other.example:81", 403},
+		{"192.0.2.31", "192.0.2.30:81", 403},
+		{"192.0.2.31", "192.0.2.31:81", 200},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://"+tc.host+"/", nil)
+		addr := &net.TCPAddr{IP: net.ParseIP(tc.destination), Port: 81}
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, addr))
+		w := httptest.NewRecorder()
+		m.AdminHandler().ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("%s via %s: got %d, want %d", tc.host, tc.destination, w.Code, tc.status)
+		}
+	}
+}
+
+func TestManagementWildcardACLUsesSocketPort(t *testing.T) {
+	m, _, _ := manager(t)
+	host := baseHost()
+	host.Domains = []string{"*:81"}
+	host.ACL = []gateway.ACLRule{{ID: "deny-management"}}
+	record := savePublish(t, m, host, 0)
+	check := func(ip string, port int, peer string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "http://unrelated.example:99/", nil)
+		r.RemoteAddr = peer
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP(ip), Port: port}))
+		w := httptest.NewRecorder()
+		m.AdminHandler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s:%d returned %d, want %d", ip, port, w.Code, want)
+		}
+	}
+	check("192.0.2.30", 81, "192.0.2.9:1234", 200)
+	host.ACL[0].Enabled = true
+	savePublish(t, m, host, record.Revision)
+	check("192.0.2.30", 81, "192.0.2.9:1234", 403)
+	check("192.0.2.30", 82, "192.0.2.9:1234", 200)
+	check("127.0.0.1", 81, "127.0.0.1:1234", 200)
 }

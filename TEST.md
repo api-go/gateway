@@ -1,5 +1,16 @@
 # Gateway 验证报告
 
+## 容器部署开发验证（2026-12-11）
+
+- `TestDeploymentDeltaReconstructsCompleteVersion` 覆盖管理端鉴权、分片接收、差异合并，以及从新版本移除已删除的基线文件。删除基线后重新读取新版更改文件和继承文件。
+- 测试节点 隔离集成使用两个 Gateway 进程、独立 Redis、Ubuntu 24.04 SSH 测试节点和 测试节点 的 Docker Engine。两端注册不同随机 h2c 端口，分片分配到不同 Gateway，首个完整包和差异包均达到 2/2。
+- 单次安装命令追加部署公钥。经 SSH 启动真实 Nginx 容器验证默认心跳，发布期间终止租约持有者，确认接管继续、配置文件更新和恢复后不抢占。另验证整包 ZIP 和心跳失败时恢复前一个容器及配置。
+- 隔离节点复用 测试节点 的 Docker Engine。安装脚本中的 systemd 启用分支由夹具替代，Ubuntu／Debian 裸机冷装仍需单独验收。
+
+## 测试节点／测试节点 跨主机部署验证（2026-12-11）
+
+- 先在 测试节点 启动隔离 Gateway 和 Redis，沿用 Discover 流程。通过安装脚本在 测试节点 和 测试节点 创建专用 Docker 登录并校验实际 SSH 操作，复用节点现有 Docker Engine 28.4.0。
+
 ## v1.5.34 本地监控历史验证（2026-11-30）
 
 - 验证时钟未超过上一条排序时间时的历史顺序、环形覆盖和连续失败计数。Issue #1 相关用例各运行 20 次通过。
@@ -37,39 +48,28 @@
 
 ## v1.5.25 发布验证（2026-11-02）
 
-- 依赖审计：全部 apigo 直接及间接依赖与 .profile 正式版本一致，无 replace；GOWORK=off。example-node 使用 Go 1.26.8、3 CPU / 3 GiB，以及独立无外网 Redis 7.4.2 网络空间。
+- 依赖审计：全部 apigo 直接及间接依赖与 .profile 正式版本一致，无 replace；GOWORK=off。测试节点 使用 Go 1.26.8、3 CPU / 3 GiB，以及独立无外网 Redis 7.4.2 网络空间。
 - `go mod verify`、`go mod tidy -diff`、`go test -v ./...`（core 12.021s）、`go test -bench=. -benchmem ./...`（core 29.858s）、`go vet ./...` 和 Linux 构建通过。ACL/回收站专项 race 11.881s；增加回收站快照恢复覆盖后的专项 race 4.536s。大规模 affinity 可靠性及 Redis 进程中断项目保持其 opt-in，本轮未启用。
 - 回收站覆盖：删除后停止路由、完整草稿/发布/历史保留、恢复仅重新启用原发布内容、纯草稿不自动发布、修订号和版本递增、重启、域名冲突、ID 防覆盖、过期修订拒绝、永久删除、脱敏/加密凭据与错误密钥拒绝、CSRF、API Key 按 Host 授权及恢复所需 publish 权限、Redis 双节点同步/CAS 单次恢复、非空回收站快照恢复、永久删除后快照不复活。
 - `testdata/browser/acceptance.cjs` 在隔离真实后端完成全流程，覆盖四类路由、限流、证书、回滚、并发编辑、回收站操作取消/恢复/永久删除与实际流量切换、API Key、会话及窄屏，无页面错误。线上 HTTPS 资源另用浏览器隔离 API 夹具验证规则弹窗和窄屏回收站，未改动共享 Host。
 - `tests/acl-ui.cjs`、全部修改的 JS 语法及 git diff --check 通过。仓库无 ai/tools/getExports，改用 `go doc -all ./core` 与导出源码交叉核对；中英文 README/API 指引已同步 Trash/Restore/Purge、DeletedHost 与 ACL。
 - 基准：32 条回收站记录脱敏列表 335284ns/op、137126B/op、2724allocs/op；这是管理操作，不在转发请求路径。ACL 目录范围 49.23ns/op、16B/1alloc，加脚本 2111ns/op、2989B/44alloc。ACL 为并行摊销值，不代表单请求延迟或生产吞吐。会话保持代理基准均校验上游 204 与有效发现租约。
-- example-node 运行 1.5.25，配置及 Host 状态哈希不变；管理首页 200，原 ACL 演示 403，QBank/LLM/Knowbase/Teaching 健康 200。部署和原始验证证据见 [发布摘要](testdata/acl/gateway-v1.5.25-20261102.txt)。
 
 ## 规则弹窗交互开发验证（未发布，2026-11-02）
 
 - ACL、代理、重写、重定向、静态文件、限流、会话保持采用摘要列表和独立规则弹窗；取消、关闭及 Esc 不修改原规则。规则删除独立确认，Host 删除仅在配置标签页显示“删除整个 Host”。
 - 新建 ACL 无 admin 快捷入口及路径预设；空匹配值阻止确认，整站保护通过显式移除范围条件表达。批量 IP 在结构编辑期间保留，确认时写入规则，不保存临时编辑字段。
-- example-node 固定 Go 1.26.8、3 CPU / 3 GiB：`go mod verify`、`go test -v ./...`（core 7.203s）、`go vet ./...` 和 Linux 构建通过。纯前端交互修改，未重复既有 ACL 性能基准及 race 验证。
+- 测试节点 固定 Go 1.26.8、3 CPU / 3 GiB：`go mod verify`、`go test -v ./...`（core 7.203s）、`go vet ./...` 和 Linux 构建通过。纯前端交互修改，未重复既有 ACL 性能基准及 race 验证。
 - Node 24.21.0 的 `tests/acl-ui.cjs` 通过；真实 HTTPS 域名加载线上资源的 `tests/rule-editor-browser.cjs` 通过，覆盖添加/编辑/取消、批量 IP、动态条件、删除取消/确认、七类规则保存回显、390px 布局及弹窗底部可达，无页面脚本错误。API 在浏览器内使用隔离夹具拦截，未写入共享 Host/Redis。
-- 已部署 example-node，运行配置和 `data/gateway/state.json` 哈希保持一致；线上四份 JS/CSS 资源逐字节匹配。管理入口 200，既有 ACL 演示 403，QBank、LLM、Knowbase、Teaching 健康检查 200。
-- [部署与验证摘要](testdata/acl/gateway-acl-dialog-example-node-20261102.txt)。无提交、Tag 或模块发布；Gateway 保持纯 L7。
 
 ## ACL 范围/放行简化验收（2026-11-02）
 
 - 新模型覆盖：Scope 内默认拒绝、Allow OR、grant 条件 AND、重叠范围 AND、空范围/空放行、字符串目录前缀边界、IPv6 等值归一化、脚本错误与其他放行项、取消、原配置不可变、自动稳定 ID、无名称保存、API Key 声明式修改与脚本编辑边界、观察模式与限流、旧开发配置兼容。
-- example-node 固定 Go 1.26.8、3 CPU / 3 GiB、独立 Redis 7.4.2 容器：全量 Redis 集成测试 11.541s、全模块基准 29.073s、ACL race 8.485s、go mod verify、go vet 均通过。专项 Node 24.21.0 表单测试验证 IP 批量输入、自动摘要、名称/排序入口移除、纯字符串 admin 模板和旧两条规则等价转换；node --check 与 git diff --check 通过。
+- 测试节点 固定 Go 1.26.8、3 CPU / 3 GiB、独立 Redis 7.4.2 容器：全量 Redis 集成测试 11.541s、全模块基准 29.073s、ACL race 8.485s、go mod verify、go vet 均通过。专项 Node 24.21.0 表单测试验证 IP 批量输入、自动摘要、名称/排序入口移除、纯字符串 admin 模板和旧两条规则等价转换；node --check 与 git diff --check 通过。
 - 3 并行执行者基准：新目录范围 + CIDR 放行 48.52ns/op，16B/1alloc；脚本放行 1985ns/op，2987B/44alloc。为并行总耗时摊销值，不代表单请求延迟或完整网关吞吐。
-- 已更新 dev-gateway 且健康，替换二进制时 env.yml/state.json 哈希一致。备份 `/app/gateway/backup/gateway-acl-scope-20261102T043857Z`。演示 Host 由 version=2 的旧两条规则迁移到 version=3/revision=6 的单个 Scope/Allow，在线节点确认应用；其他 Host 记录不变。当前二进制 SHA256 为 `e1cc151d4d0fdad43f3b0317739b61efd6913f599ecd54e29146225d1e7b5da9`。
-- 真实 HTTPS 演示：回环来源 200、外部来源保护路径及子路径 403、相似名称非保护路径返回上游 404；管理首页及 QBank/LLM/Knowbase/Teaching 健康均 200。线上 acl.js/app.js 与本地一致。临时源码、探测程序和测试 Redis 已清理。没有加入四层运行模式或 LVS 系统管理代码。
-- [验证摘要](testdata/acl/gateway-acl-scope-example-node-20261102.txt)。未提交/Tag；如回退到首个不识别 Scope/Allow 的开发二进制，先用当前管理端把演示 Host 回滚到旧 version=2，或配套恢复配置备份。
 
-## ACL example-node 开发部署验收（2026-11-02）
+## ACL 测试节点 开发部署验收（2026-11-02）
 
-- 按 DL SOP 在 example-node 固定 Go 1.26.8 镜像构建；独立 Redis 7.4.2 容器/网络完成全量集成测试（11.438s）、全模块基准（25.690s）、ACL race（5.832s）、go mod verify 与 go vet，均通过。临时测试 Redis 已清理。
-- 已部署现有 dev-gateway（健康）；替换二进制时 env.yml 与 Host 状态哈希均保持一致，证书/密钥保留。备份 `/app/gateway/backup/gateway-acl-20261102T040620Z`，二进制 SHA256 为 `66999aef37e1e287363c4da1e4a365b6f1eda27524fd45278ea29434263114a6`。本次无提交/Tag，CLI 既有硬编码版本仍为 1.5.19，以构建哈希和清单识别开发版本。
-- 人工验收演示：管理 Host gateway.example.test 新增路径 `/__acl_demo__/admin` 的回环 IP allow + 其他 IP deny，并将该精确路径重写到管理首页；该 Host version=2/revision=4，在线节点确认应用。其余 Host 配置保持一致（仅序列化新增空 ACL 字段）。
-- 真实 TLS 验证：回环来源演示 200，外部来源演示 403；管理首页及 QBank、LLM、Knowbase、Teaching 健康均 200。线上 acl.js/app.js 与本地源码逐字节一致；浏览器真实 HTTPS 入口显示 access denied。
-- [完整部署摘要](testdata/acl/gateway-acl-example-node-20261102.txt)；example-node 测试/构建日志和源文件哈希清单位于 `/app/gateway/.upstream/acl-dev-20261102/`，临时源码与探测程序已清理。LVS 未实现或部署。
 
 ## ACL 开发验证（未发布，2026-11-02）
 
@@ -86,11 +86,10 @@
 ## v1.5.19 发布验证（2026-10-22）
 
 - 依赖审计：全部apigo直接/间接依赖与公开已发布索引一致，GOWORK=off，无replace；tidy-diff无变化。
-- example-node固定Go 1.26.8、3 CPU/3 GiB、独立无外网Redis容器：启用Redis集成及GATEWAY_AFFINITY_RELIABILITY=1，全量116.885s通过，包含四模式48万次请求、渐进集群212,000次请求、恢复/快照/连接/监控报警场景。3→4一次迁移1024/4096分片。独立Redis进程中断项未启用；其余race证据见下方已完成记录。
+- 测试环境使用 Go 1.26.8、3 CPU、3 GiB 内存和独立无外网 Redis 容器。启用 Redis 集成及 `GATEWAY_AFFINITY_RELIABILITY=1`，全量测试耗时 116.885 秒，涵盖四种模式的 48 万次请求、渐进集群的 212,000 次请求，以及恢复、快照、连接和监控报警场景。集群从三节点扩至四节点时一次迁移 1024 个分片，共 4096 个分片。该次测试未启用独立 Redis 进程中断项。
 - 基准9.805s通过；完整代理hash203291、auto199480、gradual175914 ns/op，包含本机上游和日志，不代表生产吞吐或模式性能排名。APIKeyRead25536、LimiterIPWindow2029、PublishedHostQuota7666、MonitorCheck2194921 ns/op。
 - go vet、node --check及git diff --check通过。ai/tools/getExports不可用，以GOWORK=off go doc -all ./core与导出源码交叉核对；中英文API表补齐AffinityConfig/Rule/Mapping及Manager.SyncAffinity/AffinityStatus，AlertChannel范围/阈值与MonitorBucket.Recent已说明。
-- 开发部署成功，运行命令确认gateway version 1.5.19；dev-gateway健康。qbank/llm/knowbase健康、Git入口、Teaching健康及首页均200；运行env.yml及完整state.json哈希保持不变。测试Redis已清理。
-- 结果摘录：[最终全量及基准](testdata/reliability/20261022-release-v1.5.19.txt)。example-node原始日志为/tmp/go-gateway-lvs-20261022/release-v1.5.19-{full,bench}.log，导出文档为同目录release-v1.5.19-api.txt。
+- [最终全量测试及基准结果摘录](testdata/reliability/20261022-release-v1.5.19.txt)。
 
 以下为开发过程各轮验证记录；其中旧版本号、未提交/待验收文字表示当时状态，当前发布以本节为准。
 
@@ -103,11 +102,10 @@
 - 新增本地通道默认全部/后续新增Host、指定范围/空范围、开关通道继承失败数、策略变更/探测变更区别、旧摘要升级测试；独立Redis两个Manager轮流检查，第三个共享失败样本发送一次，第四次不重复，矩阵点和失败数一致。机器人均为隔离本地接收端。
 - 最终监控/报警相关race27.888s、全量普通9.519s、go vet、tidy-diff及JS/diff检查通过；未重复启用长时四模式/渐进可靠性和Redis进程中断，结果见此前各节。
 
-- `./dl pub`成功，dev-gateway健康；部署前后env.yml及完整state.json SHA256一致，9个Host与报警配置未写入。qbank/llm/knowbase健康、gateway.example.test入口、Teaching健康/首页均200。独立测试Redis已stop+rm，HEAD仍442c7c6/v1.5.18，无提交、推送或Tag。
 - 浏览器验证通道默认全部/3次、指定Host保存请求、新通道默认值、Host移除绑定但保留检查间隔；保存请求在浏览器拦截，未向服务端写配置或发送人工消息。小时/日五种状态及390px窄屏通过，无JS错误；缺失点隐藏、实际格子32px。
 - 部署后bak最新检查成功，连续失败0，恢复通知记录为17:40:39且无AlertError。保留用户现有通道revision2、重复提醒300秒、上海时区19:00–09:00勿扰配置；勿扰时第三次失败仍累计但不立即发送。
 
-证据：[最终race/全量摘录](testdata/reliability/20261022-alert-scope-final.txt)，example-node原始日志 `/tmp/go-gateway-lvs-20261022/alert-scope-final.log`。bak只读诊断 `/tmp/go-gateway-alert-before.jsonl` 不含通道凭据。
+[报警范围竞态检测和全量测试结果摘录](testdata/reliability/20261022-alert-scope-final.txt)。
 
 ## 监控最近状态及5轮走势（2026-10-22，开发部署待验收）
 
@@ -115,13 +113,12 @@
 - 矩阵按周期最后一次结果着色：最新成功显示绿色平均ms，最新失败显示红色成功/总次数；下方5点展示最近结果。旧混合周期若缺少最后状态则显示灰色，缺少的逐次记录在当时用灰点（现已由上节改为空白），不伪造历史。失败次数不全的旧数据仍标记成功数上界。
 - `TestMonitorPeriodRecentResults`分别验证本地/Redis的7轮交替成功与失败、5轮截断、每步小时/日计数、恢复后失败响应保留、重启持久化。监控/报警/迁移/租约相关race18.276s通过；全量普通回归21.499s、vet及tidy-diff通过。长时四模式/渐进可靠性本次未重复启用，结果见上一节；独立Redis进程中断本次未启用。
 - 部署后真实管理API已有新recent数据；浏览器在真实管理页注入只读响应样例，验证恢复成功、最新失败、全成功、旧记录未知及仅一次检查五种情况，小时/日一致、详情仍保留失败响应。桌面及390px宽度通过，无JS异常；实测格子32px，原32.5px，无额外高度。样例截图为浏览器内模拟状态，未写业务监控历史。
-- `./dl pub`完成，dev-gateway健康；部署前后env.yml及完整state.json SHA256相同，本轮看到的9个现有Host未改。qbank/llm/knowbase健康、Git入口及Teaching健康/首页均200。隔离测试Redis已清理，仍未提交、推送、递增版本或Tag。
 
-证据：[监控race](testdata/reliability/20261022-monitor-recent-race.txt)、[本轮全量](testdata/reliability/20261022-monitor-recent-full.txt)。example-node原始日志 `/tmp/go-gateway-lvs-20261022/monitor-recent-*.log`；本机浏览器/部署日志 `/tmp/go-gateway-monitor-{browser,deploy}.log`，截图 `/tmp/go-gateway-monitor-recent-{desktop,mobile,example}.png`。
+[近期监控竞态检测](testdata/reliability/20261022-monitor-recent-race.txt)和[全量测试结果](testdata/reliability/20261022-monitor-recent-full.txt)。
 
 ## 一次低负载分配及连接语义（2026-10-22，工作区待验收）
 
-本轮移除迁移间隔及分批限额。example-node 固定 Go 1.26.8、GOWORK=off，独立 Redis 7.4.2、独立网络空间，测试容器 3 CPU / 3 GiB；未向业务 Redis 写测试数据。
+本轮移除迁移间隔及分批限额。测试节点 固定 Go 1.26.8、GOWORK=off，独立 Redis 7.4.2、独立网络空间，测试容器 3 CPU / 3 GiB；未向业务 Redis 写测试数据。
 
 - 定向 race：175.284s通过，涵盖真实多进程渐进分片、连接语义、跨管理节点登录会话、20,000条自动保持快照 / 1,000条增量 / 同ID日志重建及双表快照容量。
 - 渐进集群每轮212,000次HTTP请求，100,000个标识覆盖4096/4096分片；3→4后端一次迁移1024分片，表不再处于待平衡状态，拓扑变化到全部Gateway表对齐实测1.865734209s。10,000个旧标识中1071个迁移，100个热点标识不动；10,000个新标识中2468个落新节点。全部分片有历史流量，仍会移动一部分旧标识；这些比例是本轮观测，不是业务保证。
@@ -133,9 +130,8 @@
 - `TestAffinityLVSWorker`是只由子进程激活的入口，顶层跳过，实际子进程由集群测试覆盖；`TestRedisOutageRetainsTrafficAndRecovers`本轮未启用，不计通过。跨物理机分区、真实内核LVS及小时级持续压力仍未覆盖。
 - 摘要兼容额外定向race及 `go test -run '^$' -bench=. ./...` 通过；3 CPU同机完整代理基准hash181925 / auto181466 / gradual185975 ns/op（含本机上游及日志，不作为生产吞吐承诺）。go vet、go mod tidy -diff、JS语法及diff检查通过。
 
-开发部署与浏览器复核：`./dl pub`成功，dev-gateway健康；四模式说明/灯泡、去掉旧预算输入、手动映射及多规则、未保存退出通过，8个Host无写入、无JS异常。部署前后env.yml及完整state.json的SHA256一致。qbank/llm/knowbase健康及Git入口均200，Teaching健康200、首页401鉴权响应。测试Redis已清理；HEAD仍442c7c6 / v1.5.18，无提交、推送或Tag。
 
-证据：[一次分配race](testdata/reliability/20261022-once-race.txt)、[最终全量](testdata/reliability/20261022-once-full.txt)、[摘要兼容race与基准](testdata/reliability/20261022-once-compat-bench.txt)。原始日志在example-node `/tmp/go-gateway-lvs-20261022/finish-*.log`。
+[一次分配竞态检测](testdata/reliability/20261022-once-race.txt)、[全量测试](testdata/reliability/20261022-once-full.txt)和[摘要兼容竞态检测与基准](testdata/reliability/20261022-once-compat-bench.txt)。
 
 ## 历史验证：30秒 / 41分片限速构建（2026-10-22，已被一次分配替代）
 
@@ -149,7 +145,7 @@
 - 边界：非法策略/周期/比例拒绝；65张活动表在发布前拒绝；无注册中心拒绝启用渐进策略；草稿允许保存但无效策略不能发布。分片表事件按版本覆盖，会话映射仍保留首条，不混用更新语义；快照额外按编码字节数限页。
 - 引入分片后的全量可靠性回归127.057s通过；含随机多Gateway、分片、快照、冲突和生命周期的race239.979s通过；随后对最终分片/备用/预算变更的212,000次race单独复测通过。最终短规模全量及 go vet 再次通过，go mod tidy -diff通过；Rand v1.5.4仅由间接改为直接测试依赖，没有升级依赖版本。
 - 同机3 CPU限额下完整代理基准：hash245650 ns/op，auto235270，gradual240248；含本机HTTP上游与日志，非纯路由成本，也不作为生产吞吐承诺。
-- 故障测试定位并补齐了“丢订阅的从节点接任主后缺少其他节点负载”问题：每份负载报告按Gateway/固定分片保留10秒，订阅为主、后台缺失补取，不增加逐请求Redis操作。失败证据保留在 example-node `/tmp/go-gateway-lvs-20261022/shards-load-gap-failure.log`。另按实际草稿/发布契约修正了测试断言，保留 `shard-coverage.log`；未把失败运行计作通过。
+- 故障测试定位并补齐了“丢订阅的从节点接任主后缺少其他节点负载”问题：每份负载报告按Gateway/固定分片保留10秒，订阅为主、后台缺失补取，不增加逐请求Redis操作。失败证据保留在 测试节点 `/tmp/go-gateway-lvs-20261022/shards-load-gap-failure.log`。另按实际草稿/发布契约修正了测试断言，保留 `shard-coverage.log`；未把失败运行计作通过。
 - 界面每模式一句话提示，灯泡展开适用场景/收益/代价；hash可选纯哈希或渐进迁移。浏览器验证四种提示、灯泡原生展开、渐进参数采集、切换模式清理无效策略字段，未保存退出后8个Host配置不变，无页面JS错误。
 
 收尾同步协议修复及最终验证：
@@ -157,13 +153,12 @@
 - 删除并重建 Stream 时即使复用同一 ID，也以游标对应内容的 SHA256 指纹识别代际变化；ID/指纹作为同一个原子快照发布，节点分页快照及本地检查点同时携带它们。验证失败时获取节点快照并从有效日志重放，避免漏记录或反复停在无效游标。该校验仅在后台同步，客户端无 Cookie/版本要求。
 - 分片表事件不占逐会话映射配额；新增 MaxAffinityEntries=1、两张分片表的新节点快照测试。最终全量回归8.365s及10轮游标/双表容量race14.133s通过，go vet通过。
 - 最终协议版本再次执行100,000标识/全部4096分片/212,000请求的完整渐进调度race，并结合20,000条自动保持快照、1000条补偿和同ID日志重建、双表容量验证，145.475s全部通过。该轮首次迁移41分片，复访10,000旧标识移动20个、热点不动，10,000新标识中110个落到新节点。此前18/14个的观测仍保留，说明比例随实际负载及地址哈希变化。
-- 开发环境通过真实浏览器验证四种说明、灯泡展开/收起、渐进参数、手动模式切换及未保存退出，无JS异常；部署前后env.yml和完整state.json的SHA256均一致，8个Host无写入。qbank/llm/knowbase/git入口200；Teaching入口与直连上游同为401鉴权响应。正式版本仍1.5.18，无提交、推送或Tag。
 
 结果摘录：[随机Gateway race](testdata/reliability/20261022-lvs-race.txt)、[满分片普通构建](testdata/reliability/20261022-shards.txt)、[满分片race](testdata/reliability/20261022-shards-race.txt)、[最终协议race](testdata/reliability/20261022-final-protocol-race.txt)、[游标重复10轮](testdata/reliability/20261022-cursor-regression.txt)。另附[低负载分片分析脚本](testdata/reliability/shard-expansion.py)及[模拟结果](testdata/reliability/20261022-shard-experiment.json)；模拟不等于生产实测。尚未覆盖跨物理机网络分区、真实LVS内核分发或小时级持续压力，不宣称零旧会话漂移或瞬时强一致。
 
 ## 四种保持模式批量可靠性验证（2026-10-22，开发服务器，无发布）
 
-在 example-node 的独立 Docker 网络命名空间与独立 Redis 中运行，未改业务配置或重启开发 Gateway。Go 1.26.8，测试容器限额 4 CPU / 3 GiB，GOWORK=off，使用已发布依赖。
+在 测试节点 的独立 Docker 网络命名空间与独立 Redis 中运行，未改业务配置或重启开发 Gateway。Go 1.26.8，测试容器限额 4 CPU / 3 GiB，GOWORK=off，使用已发布依赖。
 
 每种模式 10,000 个不同数字标识、64 并发、6 个阶段：首次分配、重复请求、3→4 节点、移除一个原节点、故障后重复请求、恢复原有节点集合。每阶段 10,000 次，共每模式 60,000 次。三轮 race 加最终全量回归合计 **960,000 次四模式请求**，通过且无请求错误、无违反规则的迁移、无数据竞争。
 
@@ -185,7 +180,7 @@
 
 最终普通构建的六阶段观测：off 17,930～19,285 req/s，auto 17,524～19,595，hash 17,096～18,616，manual 18,319～19,207；各模式阶段 p99 分别约 9.09～13.92 / 8.57～11.59 / 8.89～12.39 / 8.89～9.64 ms。入口为并发调用真实 Gateway Handler，上游为真实本机 HTTP 服务，保留代理与日志开销；不包含客户端到 Gateway 的网络/TLS，因此不能当生产网络吞吐上限或模式间性能排名。
 
-测试夹具修正记录：首次延长 race 后，发现模拟节点仅本地 SetNode、定时注册中心刷新后被移除；登记夹具心跳时又纠正了 DB15 连接串缺少 redis:// 前缀的问题。修正后重新完整运行三轮。失败日志保留在 example-node `/tmp/go-gateway-reliability-20261022/race-fixture-failure.log` 和 `race-fixture-dsn-failure.log`，未通过重试掩盖请求失败。另将大批量待同步队列完整排空后再开始增量补齐断言，避免把单批上限误当数据丢失。
+测试夹具修正记录：首次延长 race 后，发现模拟节点仅本地 SetNode、定时注册中心刷新后被移除；登记夹具心跳时又纠正了 DB15 连接串缺少 redis:// 前缀的问题。修正后重新完整运行三轮。失败日志保留在 测试节点 `/tmp/go-gateway-reliability-20261022/race-fixture-failure.log` 和 `race-fixture-dsn-failure.log`，未通过重试掩盖请求失败。另将大批量待同步队列完整排空后再开始增量补齐断言，避免把单批上限误当数据丢失。
 
 复现：准备独立 Redis，使容器内 127.0.0.1:6379 指向测试实例，设置 `GATEWAY_REDIS_INTEGRATION=1 GATEWAY_AFFINITY_RELIABILITY=1 GOWORK=off`；执行 `go test -v ./...`，定向三轮执行 `go test -race -v ./core -run 'TestAffinityReliability|TestAffinitySnapshotReplayAndPeerAuthentication|TestAffinityAcrossManagersAndSources|TestRedisAffinitySharedMapping|TestAutomaticAffinityCheckpointAndCapacity|TestManualAffinityPathsMethodsAndBackups' -count 3`。
 
@@ -336,14 +331,13 @@ BenchmarkPublishedHostQuota-16    	  221820	      5252 ns/op	    3633 B/op	     
 ## 开发服务器代理验收（2026-10-10）
 
 - Service 外部回归覆盖 200、204、302、303、401、403、503、响应正文、Location 和两个 Set-Cookie。
-- LLM/QBank 直连与 HTTPS Gateway 对比：登录 303，未登录 API 401；浏览器实际到达 Account 登录页。
 - 正式 Linux amd64 构建使用已发布 Service v1.5.44，不包含本地依赖替换；部署完成后核对远端 SHA256 和容器健康状态。
 
 ## 2026-10-15 开发服务器验证
 
 - 在开发服务器固定 Go 镜像、独立临时源码与测试数据下执行 go test -v ./...、go test -bench=. ./...、go vet ./... 与 go test -race ./...，均通过；没有写入共用业务数据。
 - 上游测试覆盖 GET 固定方法、域名/路径与显式业务 Header、管理员 Cookie/CSRF 不自动转发、302 不跟随、4096 字节截断、401 业务响应、服务发现、取消请求、未匹配路径和非法路径。
-- 外部开发验收脚本在实际后台验证一键规则测试、knowbase /api/health 上游 HTTP 200、重复域名失败在弹窗内可见及无成功提示；拦截成功响应验证窗口关闭与节点状态刷新。前后实际 Host 状态完全一致，无页面运行/CSP 错误。
+- 外部开发验收脚本在实际后台验证一键规则测试、测试服务 /api/health 上游 HTTP 200、重复域名失败在弹窗内可见及无成功提示；拦截成功响应验证窗口关闭与节点状态刷新。前后实际 Host 状态完全一致，无页面运行/CSP 错误。
 - 开发服务器 i5-12400F：APIKeyRead 25551 ns/op；NewGatewayApp 25.97 ns/op；LimiterIPWindow 1971 ns/op；PublishedHostQuota 7409 ns/op。
 
 ## 配置与业务测试标签页验证（2026-10-15）
@@ -422,7 +416,6 @@ BenchmarkPublishedHostQuota-16    	  221820	      5252 ns/op	    3633 B/op	     
 - Existing direct-IP management, sessions, API-key, HTTP/2, H2C and WebSocket regression suites retained.
 - API review fallback: go doc and exported sources, getExports unavailable.
 
-- DL development verification before release used temporary replace mappings with GOWORK=off and server-side Go build. Real browser https://gateway.example.test: login 200, Secure/HttpOnly Cookie, authenticated POST /api/check-host 200 without persistent configuration writes, cross-origin/null/path Origin logout 403, same-origin logout 200. Direct http://10.177.65.105:81 login/logout 200; network-peer spoofed X-Host/X-Scheme/X-Forwarded-*/Forwarded login 403. Management trust explicitly set to the actual in-container proxy source 127.0.0.1/32; no implicit loopback/private trust.
 - Released-dependency validation uses HTTP v1.5.15 / Discover v1.5.18 / Service v1.5.49, GOWORK=off, no replace. Full tests, benchmarks and race validation.
 
 - Released-dependency benchmarks (Apple M3 Max): API-key read 38413 ns/op; NewGatewayApp 19.78 ns/op; limiter 1418 ns/op; published Host quota 6721 ns/op; monitor check 5343776 ns/op.
@@ -539,4 +532,50 @@ GOWORK=off；移除全部 replace，使用已发布依赖。go mod tidy、go tes
 BenchmarkACLScope/directory-16        	98218094	        10.35 ns/op	      16 B/op	       1 allocs/op
 BenchmarkACLScope/script-16           	  756376	      1342 ns/op	    3039 B/op	      44 allocs/op
 BenchmarkACL/none-16                  	1000000000	         0.3595 ns/op	       0 B/op	       0 allocs/op
+```
+
+## 本地开发基线（2026-12-12）
+
+- GOWORK=off 下运行 go test -v ./... 和 go test -bench=. ./...。
+- 用 go doc 和导出源码核对管理接口。资源采集、分钟／小时／天历史及开发集群上下行采样已走通。
+- Apple M3 Max 的 ACL directory 和 script 路径分别约为 11 ns/op 和 1.35 µs/op。
+
+## 容器部署扩缩容和故障接管
+
+`tests/reliability/demo` 是通过 Discover 注册的独立 Go 应用，提供 `/healthz` 和可延迟的 `/work?delay=2s`。Linux 构建产物可放进 ZIP，由 Gateway 挂载运行。配置通过 `RELIABILITY_APP`、`RELIABILITY_REDIS` 和 `RELIABILITY_LISTEN` 传入。多网卡主机也可使用 Service 的 `SERVICE_IP` 指定注册地址。
+
+`TestClusterReliability` 默认跳过，设置 `GATEWAY_RELIABILITY_CONFIG` 后运行：
+
+```sh
+GATEWAY_RELIABILITY_CONFIG=/path/outside/repository/scenario.json \
+  go test -count=1 -v -timeout 18m ./tests/reliability
+```
+
+环境需有三个 Docker 主机、至少两个共享 Redis 的 Gateway，以及独立测试路由和最少两个实例的测试应用。外部 JSON 提供应用标识、Discover 服务名、业务和管理地址、管理员 Token 的环境变量名、突增并发与预期副本数，以及故障、恢复和监控接管检查命令。字段见测试的 `scenario`。命令用数组传递可执行文件及参数。实际主机、凭据、负载均衡入口和故障脚本保存在仓库之外。测试持续向入口发 GET 请求，要求并发变化时达到目标实例数，实例故障后在不同主机恢复，以及 Gateway 故障后外部探针继续成功并由外部检查验证新控制器和监控样本。
+
+`TestDeploymentWriteIsNotReplayedAfterUpstreamBlackhole` starts a private Redis and Gateway subprocess. The primary backend counts the POST before withholding the response. The control POST proves the standby is reachable, and both a streaming and empty POST verify that Gateway does not replay the write to the standby. This validates Gateway behavior for an uncertain response. Client-side retries remain a separate scenario.
+
+应用可以显式配置相同的最少和最多实例数。每实例目标并发为零时停用并发触发的扩缩容。跨节点发布先准备和探测新实例，摘流阶段等待活跃 Gateway 确认，并按配置等待在途请求。启动探测默认 60 秒，摘流默认 30 秒。相同宿主机的固定端口替换仍需停止旧容器才能绑定端口。
+
+### 发布收尾验收（2026-12-12）
+
+在两 Gateway、两 Docker 节点和独立 Redis 的隔离环境中完成了环境注册、Token 签发与撤销和发布回滚。跨节点替换期间 13 次慢请求全部完成。故意让新实例健康探测失败后，原实例仍正常服务。发布时只有通过健康检查的目标节点进入 Discover 路由。通过实际业务请求触发流量采样，修正了固定数组无法被当前 cast 版本序列化的问题，摘流确认恢复。
+
+## v1.5.35 验证（2026-12-13）
+
+- GOWORK=off 使用正式依赖通过 go test -v ./...、go test -bench=. ./...。以 go doc -all ./core 交叉核对 API。
+- 覆盖制品同步、发布并发与接管、会话映射、资源和 Host 监控。浏览器验证重叠连线、时间范围查询、高亮、键盘缩放与合成捏合。
+
+```text
+BenchmarkACLScope/directory-16        	96115976	        11.01 ns/op	      16 B/op	       1 allocs/op
+BenchmarkACLScope/script-16           	  788997	      1390 ns/op	    3036 B/op	      44 allocs/op
+BenchmarkACL/none-16                  	1000000000	         0.3820 ns/op	       0 B/op	       0 allocs/op
+BenchmarkACL/conditions-16            	62377220	        19.44 ns/op	      16 B/op	       1 allocs/op
+BenchmarkACL/script-16                	  813246	      1328 ns/op	    3035 B/op	      43 allocs/op
+BenchmarkAPIKeyRead-16                	   29088	     41494 ns/op
+BenchmarkNewGatewayApp-16             	42684118	        28.31 ns/op	      96 B/op	       1 allocs/op
+BenchmarkLimiterIPWindow-16           	  791460	      1404 ns/op	    1305 B/op	      21 allocs/op
+BenchmarkPublishedHostQuota-16        	  178820	      6771 ns/op	    3870 B/op	      96 allocs/op
+BenchmarkMonitorCheck-16              	     201	   6028870 ns/op
+BenchmarkHostTrashListing-16          	    4196	    285520 ns/op	  138306 B/op	    2820 allocs/op
 ```

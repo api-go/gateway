@@ -2,9 +2,14 @@
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。**v1.5.25** 提供管理后台、ACL、Host 回收站、独立限流与集中证书管理，依赖已发布的 Service v1.5.52、Discover v1.5.21、API v1.5.21、JS v1.5.17。此处以实际实现为准。
+基于 `github.com/api-go/service` 的动态网关。v1.5.35 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.61、Discover v1.5.26 和 Log v1.5.22。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
+
+## 容器部署与节点监控
+
+服务页面管理 Docker 节点、应用、制品与发布，服务拓扑合并 Discover 的只读实例。监控页面查看节点采样和历史，资源设置可调整阈值并复用报警通道。
+
 
 ## Host 回收站
 
@@ -69,6 +74,8 @@ go build -o gateway .
 ./gateway stop
 ```
 
+未配置 `service.Listen` 时，HTTP 和 HTTPS 分别监听 **80** 和 **443**。管理端口默认 **81**。连接 Discover 注册中心不会改变 Gateway 的入口端口。
+
 `env.yml` 示例：
 
 ```yaml
@@ -84,7 +91,18 @@ gateway:
   ACMEAcceptTerms: true
 ```
 
-管理后台默认开启，默认端口 **81**。未指定 AdminListen 时优先选启用网卡上的私有 IPv4，跳过已知隧道/虚拟网卡；其次选择私有 IPv6，无合适地址时回退 `127.0.0.1:81`。地址属于私有网段并不证明它是用户期望的局域网，尤其在多网卡和容器中；应检查启动状态中的实际地址，并在配置中指定需要的地址。
+管理后台默认开启，监听 `0.0.0.0:81`。 启动时创建相应的管理端口 Host（默认 `*:81`），并预置默认关闭的「屏蔽直连管理端口」ACL。启用并发布后限制外部直连，保留回环反代和节点亲和同步。可通过受控 HTTPS Host 的 ACL 限制代理入口。直连 81 端口同样使用管理鉴权。若发布了与目的 IP 对应的 Host，其 ACL 也会约束该 IP 上的管理入口。集群对端使用单独推导的本机地址，显式的 `AffinityAdvertise` 优先。
+
+### 从命令行恢复管理端口
+
+零配置安装时，`*:81` 的屏蔽 ACL 默认停用，可直接打开后台并进行管理鉴权。如果误启用了这条 ACL，在服务器上用运行 Gateway 的账号、配置和数据目录执行：
+
+```sh
+./server admin-port allow  # 停用预置屏蔽规则，恢复直连
+./server admin-port block  # 启用预置屏蔽规则
+```
+
+若启动时用了额外配置文件，命令也带上同一个配置，例如 `./server admin-port allow --config=dev.yaml`。命令通过状态存储发布这一个 ACL 开关，既有其他草稿不会被一并发布。运行中的 Gateway 自动同步，无需重启。其他 IP Host ACL、防火墙、管理鉴权以及 `AdminDisabled` 仍各自生效。
 
 首次运行 `start` 或 `admin-password` 会在当前目录生成最小 `gateway.yaml`，固定选出的监听地址。已有 gateway.yaml/yml/json 不覆盖；不在配置中保存密码。该文件是 Gateway 的独立配置，字段直接位于顶层；env.yml 的 Gateway 设置则放在 gateway 节点下。运行 `status` 查看实际管理地址。
 
@@ -318,7 +336,7 @@ GATEWAY_REDIS_PROCESS_INTEGRATION=1 go test -race -run TestRedisOutage ./core
 | Manager.ACMESettings / SetACMESettings / IssueCertificate | 持久化签发设置（expected 为全局 revision）及有界后台申请 |
 | Manager.SetCertificate / CertificateCache | 加密保存上传证书和提供 autocert.Cache；SetCertificate 擦除传入私钥切片 |
 | SetAdminPassword(config, safeBuf) | 独立设置单管理员密码；不修改 Host 状态，调用者负责关闭 SafeBuf |
-| DefaultAdminListen / WriteDefaultAdminConfig | 选择私有地址的 81 端口；创建默认配置且不覆盖已有目标文件 |
+| DefaultAdminListen / WriteDefaultAdminConfig | 使用 IPv4 通配地址的 81 端口；创建默认配置且不覆盖已有目标文件 |
 | NewLimiter、Limiter.Evaluate / Sweep | 单独使用限流；Evaluate 包含编译成本，实际发布 Host 的热路径使用预编译规则 |
 
 ## v1.5.12 依赖基线
@@ -462,3 +480,46 @@ Released GitHub dependencies; no local development replacements. Full tests and 
 v1.5.29: dependency alignment with safe v1.5.6 / crypto v1.5.11. Development uses explicit local replacements; remove before release. Public API unchanged.
 
 Release v1.5.29: verified with published dependencies and GOWORK=off; all temporary replacements have been removed. Earlier development-validation notes describe historical local checks.
+
+### 容器部署制品接口
+
+Gateway 启动时自动监听内网 h2c 端口，默认使用检测到的私网地址和系统分配的端口。可用 `DeploymentListen` 指定可直连的私网地址。管理 API 沿用现有的会话鉴权和 CSRF，或使用全局管理员 Bearer Key 调用 `/api/v1/` 下的对应接口。
+
+- `PUT /api/deployment/versions/diff` 接收 `app`、`tag`、可选的 `base` 和完整 `files` 清单，返回需要放入差异 ZIP 的路径。每项包含 `path`、`digest`（小写 SHA-256）、`size` 和可选的 `executable`。
+- `PUT /api/deployment/chunks/<sha256>` 上传 ZIP 分片。固定分片大小为 5 MiB，尾片可以更小。
+- `PUT /api/deployment/versions` 接收完整清单及按顺序排列的 `chunks` 摘要，生成独立版本目录。Redis 模式下接口异步入队。
+- `GET /api/deployment/versions?app=...&tag=...` 返回完整版本的副本数和就绪状态。Redis 模式按照提交时成员数的严格多数确定门槛。
+
+「服务」默认使用拓扑图。点击卡片聚焦调用关系，使用卡片操作编辑应用或查看服务发现记录。未纳管服务的连线是关系记录，保存连线不会部署服务。
+
+节点弹窗提供一次性安装命令。节点执行后自动回传主机名、SSH 地址与指纹、CPU 核数和内存。节点名称可修改；应用仍引用的节点不能删除。
+
+受管应用显式发布时可以使用 Service v1.5.61 服务 Token。Gateway 通过环境的 confAES 生成被调用端 `AccessTokenRoot` 和 `AccessTokenCallers`，并在调用端生成 `Calls.<目标>.Token`。发布时通过环境变量传给容器，密文发布快照不会出现在管理 API 中。让两端加载新配置需要分别发布对应应用。当前固定端口的滚动发布逐实例替换，尚未实现同节点蓝绿切流。
+
+容器部署页面含 Docker 节点和应用。创建节点时填写 `IP:SSH端口`，并核对 SSH 指纹。也可以先运行安装脚本，再把脚本输出的指纹录入节点表单并验证 Docker。页面生成 15 分钟内有效的单次安装命令。可通过 `DeploymentInstallURL` 指定 Ubuntu／Debian 节点能访问的管理 URL。
+
+页面支持上传完整 ZIP，差异上传可通过 API 完成。应用支持镜像、代码包 tag、端口、配置文件、实例数及固定节点。固定节点支持单实例的本地目录挂载。配置文件发布到应用工作目录，代码包挂载到 `/app`，日志目录为 `/logs`。发布逐节点执行，默认直接请求第一个映射端口上的 `/healthz`。也支持自定义路径，或者使用 `http://{address}/ready` 指定可复用的探测 URL，其中 `{address}` 是当前实例的 IP 和健康端口。应用按现有 Discover 方式注册，容器页显示已关联服务的在线地址数。
+
+### 按并发自动扩缩容
+
+受管应用可以设置 `replicas`（最少实例数）、`maxReplicas`（最多实例数）和 `concurrency`（每实例目标并发数）。应用需要独立的 Discover 服务名，每台 Docker 主机最多运行该应用的一个实例。省略 `maxReplicas` 沿用固定实例数。CPU 和内存配额分别用 `cpuMilli`（1000 表示一个逻辑核）和 `memoryMiB` 配置，零表示不设限。非零配额同时用于 Docker 限制和调度容量核算。
+
+Gateway 每 5 秒汇总各入口经过 Discover 的请求并发。扩容实例通过直连健康检查后计入调度，低负载持续一分钟后逐个缩容。缩容先停止向目标实例分发新请求，等待活跃 Gateway 确认摘流且该实例的在途请求结束，再停止容器。没有完整的 Gateway 采样时暂停缩容。控制器优先补足失去健康实例的最小数量，前提是有满足配额的可用主机。直连服务或绕过 Gateway 的请求不计入并发，外部负载均衡仍负责从入口摘除失联的 Gateway。
+
+Docker 节点的默认可分配 CPU 和内存比例为 150% 和 100%，可分别在节点管理中覆盖。比例只用于调度，容器硬限额仍由 Docker 执行。管理页新建应用预填 1000 毫核、2048 MiB，编辑已有应用使用原配额。勾选节点后调度只在勾选范围内进行。
+
+应用配置文件支持相对路径。有代码包时，文件覆盖代码目录下的同名文件。仅镜像应用把文件逐个挂载到镜像的工作目录。原有配置挂载路径继续可用。受管容器部署时配置 Docker 自动重启策略。
+
+监控页提供容器 CPU、内存、限流次数、OOM、重启、磁盘和网络累计量。使用 host 网络的实例没有可归属到单容器的网络字节数。应用请求表展示经过 Gateway 的 Discover 上游尝试，包含重试，以及采样并发、分桶 P95 和连接错误或 HTTP 5xx 的比例。
+
+受管发布将 Discover 名称、注册中心和服务调用凭据通过容器环境变量注入。Gateway 使用现有 Discover 注册中心，也可通过 Gateway 的 `DeploymentRegistry` 指定专用 Redis URL。新应用的 `env.yaml` 带注释示例，未编辑的模板不会覆盖代码包已有的 `env.yaml`。集群发布需要所有活跃 Gateway 支持环境变量注入。
+
+Gateway 默认注入 api-go/log 的文件配置，路径为 `/logs/service.log`，按天分片并压缩。前台进程采用同一个配置。`./server log` 直接读取容器内的归档。其他日志实现可以自行处理标准输出。
+
+### 受管应用日志
+
+「应用日志」页的设置可选择一台已登记的 Docker 节点运行单实例收集器，默认停用。可指定节点上的绝对存储路径，留空时使用命名 Docker 数据卷。收集器工作在所选节点的 SSH 地址对应网卡，端口为 18182。请在具备足够空间的节点上运行。停用收集器会保留存储，更换节点前须先停用并等待停止。Gateway Linux 二进制须可在所选节点的架构上运行。
+
+应用下一次部署时，Gateway 自动注入 `LOG_COLLECTOR_URL`、`LOG_COLLECTOR_TOKEN` 和 `LOG_COLLECTOR_APP`。使用支持后台采集的 service 构建应用，即可续传压缩日志。应用日志默认显示最近 50 条，支持关键词和警告／错误筛选。服务的日志报警默认每 60 秒评价一次，连续三次有错误触发，连续两次无错误恢复，警告仅供查看。通知复用监控中配置的通道。
+
+使用 `gateway import-topology --config=FILE < topology.json` 可从外部资料导入展示关系。导入保留已有关系和授权，由共享部署状态提供拓扑数据。

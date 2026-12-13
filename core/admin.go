@@ -9,6 +9,7 @@ import (
 	"github.com/api-go/encoding"
 	gohttp "github.com/api-go/http"
 	"github.com/api-go/safe"
+	"github.com/api-go/service"
 	"golang.org/x/crypto/bcrypt"
 	"io"
 	"io/fs"
@@ -144,6 +145,14 @@ func (m *Manager) AdminHandler() http.Handler {
 			m.handleAffinityPeer(writer, request)
 			return
 		}
+		if !m.allowDirectAdministration(request) {
+			http.Error(writer, "access denied", http.StatusForbidden)
+			return
+		}
+		if strings.HasPrefix(request.URL.Path, deploymentInstallRoute) || strings.HasPrefix(request.URL.Path, deploymentEnrollmentRoute) {
+			m.handleDeploymentInstall(writer, request)
+			return
+		}
 		if strings.HasPrefix(request.URL.Path, "/api/v1/") {
 			m.handleMachineAPI(writer, request)
 			return
@@ -195,8 +204,57 @@ func (m *Manager) AdminHandler() http.Handler {
 	})
 }
 
+func (m *Manager) allowDirectAdministration(request *http.Request) bool {
+	active := m.active.Load()
+	if active == nil {
+		return true
+	}
+	// Use the socket destination so changing the Host header cannot bypass its ACL.
+	check := func(host string) bool {
+		ip := net.ParseIP(strings.Trim(host, "[]"))
+		if ip == nil {
+			return true
+		}
+		acl := active.adminIPACL[ip.String()]
+		return acl == nil || acl.Evaluate(service.NewRequest(request)).Allowed
+	}
+	if addr, ok := request.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		if local, port, err := net.SplitHostPort(addr.String()); err == nil {
+			if !check(local) {
+				return false
+			}
+			remote, _, _ := net.SplitHostPort(request.RemoteAddr)
+			if !(net.ParseIP(local).IsLoopback() && net.ParseIP(remote).IsLoopback()) {
+				if acl := active.adminPortACL[port]; acl != nil && !acl.Evaluate(service.NewRequest(request)).Allowed {
+					return false
+				}
+			}
+		}
+	}
+	return check(normalizedHost(request.Host))
+}
+
 func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Request, actor string) {
+	if strings.HasPrefix(request.URL.Path, deploymentChunkRoute) {
+		m.handleDeploymentChunkUpload(writer, request)
+		return
+	}
 	switch request.URL.Path {
+	case "/api/operational-status":
+		m.handleOperationalStatus(writer, request)
+		return
+	case "/api/log-collector", "/api/log-collector/events", "/api/log-collector/topology", "/api/log-collector/rebuild", "/api/log-collector/recent", "/api/log-collector/tail", "/api/log-collector/refresh":
+		m.handleLogCollector(writer, request)
+		return
+	case "/api/deployment/resources":
+		m.handleDeploymentResources(writer, request)
+		return
+	case "/api/deployment", "/api/deployment/nodes", "/api/deployment/nodes/install", "/api/deployment/nodes/name", "/api/deployment/nodes/capacity", "/api/deployment/relations", "/api/deployment/nodes/check", "/api/deployment/apps", "/api/deployment/publish":
+		m.handleDeploymentAdmin(writer, request)
+		return
+	case "/api/deployment/versions", "/api/deployment/versions/diff":
+		m.handleDeploymentVersion(writer, request)
+		return
 	case "/api/keys", "/api/keys/create", "/api/keys/update", "/api/keys/revoke", "/api/keys/copy":
 		m.handleAPIKeys(writer, request, actor)
 		return

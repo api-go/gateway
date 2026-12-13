@@ -17,6 +17,7 @@ import (
 	"github.com/api-go/redis"
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -33,24 +34,41 @@ const maxStateBytes = 8 << 20
 const healthPath = "/healthz"
 const stateCAS = `local current=redis.call('GET',KEYS[1]) or ''; if current~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`
 
-type activeHosts struct{ hosts map[string]HostRecord }
+type activeHosts struct {
+	hosts        map[string]HostRecord
+	adminIPACL   map[string]*ACL
+	adminPortACL map[string]*ACL
+}
 type Manager struct {
-	adminExternalAddress *gohttp.ExternalAddressResolver
-	affinity             *affinityStore
-	affinityStop         context.CancelFunc
-	affinityDone         chan struct{}
-	monitorAttempts      map[string]monitorAttempt
-	monitorLatest        map[string]MonitorSample
-	registryName         string
-	registryCalls        map[string]string
-	registrySelf         string
-	registrySelfProtocol string
-	registryProtocols    map[string]string
-	monitorMu            sync.Mutex
-	monitorCursor        int
-	manualChecks         map[string]MonitorSample
-	monitorJobs          map[string]bool
-	certificateJobs      map[string]bool
+	deploymentKeyMu               sync.Mutex
+	deploymentLocalKey            string
+	deploymentAdminAddr           string
+	deploymentMu                  sync.Mutex
+	deploymentTokens              sync.Map
+	deploymentTraffic             sync.Map
+	deploymentRequestsMu          sync.Mutex
+	deploymentRequests            map[string]deploymentRequestWindow
+	deploymentLocalTraffic        atomic.Pointer[deploymentTrafficSample]
+	deploymentLocalInstanceHealth atomic.Pointer[deploymentInstanceSnapshot]
+	deploymentRouting             atomic.Pointer[deploymentRouting]
+	deploymentTrafficMu           sync.RWMutex
+	deploymentLeaseID             string
+	adminExternalAddress          *gohttp.ExternalAddressResolver
+	affinity                      *affinityStore
+	affinityStop                  context.CancelFunc
+	affinityDone                  chan struct{}
+	monitorAttempts               map[string]monitorAttempt
+	monitorLatest                 map[string]MonitorSample
+	registryName                  string
+	registryCalls                 map[string]string
+	registrySelf                  string
+	registrySelfProtocol          string
+	registryProtocols             map[string]string
+	monitorMu                     sync.Mutex
+	monitorCursor                 int
+	manualChecks                  map[string]MonitorSample
+	monitorJobs                   map[string]bool
+	certificateJobs               map[string]bool
 
 	mu              sync.Mutex
 	eventMu         sync.Mutex
@@ -100,10 +118,6 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	if config.DataDir == "" {
 		config.DataDir = "data/gateway"
 	}
-	if config.NodeID == "" {
-		hostname, _ := os.Hostname()
-		config.NodeID = hostname + "-" + encoding.Hex(safe.MakeSafeToken(6))
-	}
 	if config.ClientIP.Mode == "" {
 		config.ClientIP.Mode = "direct"
 	}
@@ -128,11 +142,27 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	if err := os.Chmod(config.DataDir, 0700); err != nil {
 		return nil, err
 	}
+	if config.NodeID == "" {
+		nodeFile := filepath.Join(config.DataDir, "deployment-node-id")
+		nodeID, err := file.Read(nodeFile)
+		if errors.Is(err, os.ErrNotExist) {
+			nodeID = "gateway-" + encoding.Hex(safe.MakeSafeToken(10))
+			err = file.Write(nodeFile, nodeID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		config.NodeID = strings.TrimSpace(nodeID)
+		if !deploymentNameValid(config.NodeID) {
+			return nil, errors.New("invalid persisted Gateway deployment node ID")
+		}
+	}
 	if config.Redis == "" {
 		config.Redis = server.Config.Register
 	}
 	installAffinityBalancer()
 	m := &Manager{adminExternalAddress: adminResolver, config: config, server: server, state: State{Format: 1, Hosts: map[string]HostRecord{}}, applied: -1, status: NodeStatus{ID: config.NodeID, Versions: map[string]int64{}}}
+	m.deploymentLeaseID = config.NodeID + ":" + encoding.Hex(safe.MakeSafeToken(10))
 	if config.Redis != "" {
 		m.rd = redis.GetRedis(config.Redis, log.DefaultLogger)
 
@@ -241,6 +271,13 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 		request.Request.Header.Del("X-User-Id")
 		request.Request.Header.Del("X-Discover-From-App")
 		request.Request.Header.Del("X-Discover-From-Node")
+		if m.deploymentRouting.Load() != nil {
+			request.Request = request.WithContext(context.WithValue(request.Context(), deploymentRoutingKey{}, m))
+			// Discover can retry safe requests without an io.Reader body.
+			if request.Body == http.NoBody && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
+				request.Body = nil
+			}
+		}
 		return false
 	})
 	return m, nil
@@ -382,7 +419,7 @@ func (m *Manager) applyLocked() error {
 		return err
 	}
 	registry := map[string]*service.PreparedHostPolicy{}
-	active := &activeHosts{hosts: map[string]HostRecord{}}
+	active := &activeHosts{hosts: map[string]HostRecord{}, adminIPACL: map[string]*ACL{}, adminPortACL: map[string]*ACL{}}
 	versions := map[string]int64{}
 	for id, record := range m.state.Hosts {
 		if record.Current == nil {
@@ -396,7 +433,31 @@ func (m *Manager) applyLocked() error {
 		if err != nil {
 			return fmt.Errorf("Host %s: %w", id, err)
 		}
+		var adminACL *ACL
 		for _, domain := range host.Domains {
+			if port, ok := adminWildcardPort(domain); ok {
+				if _, exists := active.adminPortACL[port]; exists {
+					return fmt.Errorf("domain %s belongs to multiple Hosts", domain)
+				}
+				var acl *ACL
+				if host.Enabled {
+					acl, err = NewACL(host.ACL)
+					if err != nil {
+						return fmt.Errorf("Host %s: %w", id, err)
+					}
+				}
+				active.adminPortACL[port] = acl
+				continue
+			}
+			if ip := net.ParseIP(strings.Trim(domain, "[]")); ip != nil && host.Enabled && len(host.ACL) != 0 {
+				if adminACL == nil {
+					adminACL, err = NewACL(host.ACL)
+					if err != nil {
+						return fmt.Errorf("Host %s: %w", id, err)
+					}
+				}
+				active.adminIPACL[ip.String()] = adminACL
+			}
 			if registry[domain] != nil {
 				return fmt.Errorf("domain %s belongs to multiple Hosts", domain)
 			}

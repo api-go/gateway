@@ -1,15 +1,15 @@
 package gateway
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	goapi "github.com/api-go/api"
 	"github.com/api-go/cast"
 	goCrypto "github.com/api-go/crypto"
 	"github.com/api-go/encoding"
 	"github.com/api-go/log"
 	"github.com/api-go/safe"
-	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,12 +27,14 @@ type alertInput struct {
 	Revision int64
 }
 type AlertEvent struct {
-	HostID string
-	Domain string
-	State  string
-	Status int
-	Reason string
-	Time   time.Time
+	Kind     string
+	Resource bool
+	HostID   string
+	Domain   string
+	State    string
+	Status   int
+	Reason   string
+	Time     time.Time
 }
 type webhookAction struct {
 	payload map[string]any
@@ -168,7 +170,7 @@ func (m *Manager) SendAlert(ctx context.Context, channel AlertChannel, event Ale
 			successes++
 			return map[string]any{"ok": true, "statusCode": response.StatusCode, "data": response.Data, "headers": response.Headers}
 		}
-		result, err := runMonitorCode(ctx, channel.Script, map[string]any{"hostID": event.HostID, "domain": event.Domain, "state": event.State, "status": event.Status, "reason": event.Reason, "time": event.Time.Format(time.RFC3339)}, map[string]any{"request": send, "webhook": credentials.Webhook, "secret": credentials.Secret}, send)
+		result, err := runMonitorCode(ctx, channel.Script, map[string]any{"kind": event.Kind, "hostID": event.HostID, "domain": event.Domain, "state": event.State, "status": event.Status, "reason": event.Reason, "time": event.Time.Format(time.RFC3339)}, map[string]any{"request": send, "webhook": credentials.Webhook, "secret": credentials.Secret}, send)
 		if err != nil || calls == 0 || successes == 0 || exceeded {
 			return fmt.Errorf("自定义报警脚本失败或未成功执行 HTTP 请求")
 		}
@@ -179,6 +181,15 @@ func (m *Manager) SendAlert(ctx context.Context, channel AlertChannel, event Ale
 		return nil
 	}
 	text := fmt.Sprintf("Gateway 监控 %s\nHost：%s\nHTTP：%d\n%s", event.State, event.Domain, event.Status, event.Reason)
+	if event.Kind == "certificate" || event.Kind == "application-log" {
+		label := "证书"
+		if event.Kind == "application-log" {
+			label = "应用日志"
+		}
+		text = fmt.Sprintf("Gateway %s%s\n%s\n%s", label, event.State, event.Domain, event.Reason)
+	} else if event.Resource {
+		text = fmt.Sprintf("Gateway 节点资源%s\n节点：%s\n%s", event.State, event.Domain, event.Reason)
+	}
 	payload := map[string]any{"msgtype": "text", "text": map[string]any{"content": text}}
 	if channel.Provider == "feishu" {
 		payload = map[string]any{"msg_type": "text", "content": map[string]any{"text": text}}

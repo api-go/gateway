@@ -23,6 +23,7 @@ type monitorCounter struct {
 }
 type monitorRecent struct {
 	At     int64
+	UnixMS int64
 	Sample MonitorSample
 }
 
@@ -63,14 +64,15 @@ func compactCutoffs(now time.Time) (string, string) {
 }
 func pruneCompact(values map[string]string, now time.Time) {
 	day, hour := compactCutoffs(now)
+	latestDay, latestHour := now.In(time.Local).Format("20060102"), now.In(time.Local).Format("2006010215")
 	for field := range values {
 		switch {
 		case strings.HasPrefix(field, "d:"):
-			if len(field) != 10 || field[2:] < day {
+			if len(field) != 10 || field[2:] < day || field[2:] > latestDay {
 				delete(values, field)
 			}
 		case strings.HasPrefix(field, "h:"):
-			if len(field) != 12 || field[2:] < hour {
+			if len(field) != 12 || field[2:] < hour || field[2:] > latestHour {
 				delete(values, field)
 			}
 		case strings.HasPrefix(field, "r:"):
@@ -151,10 +153,15 @@ func compactRecent(values map[string]string, id string) ([]MonitorSample, error)
 		if err != nil || entry.At <= 0 {
 			return nil, fmt.Errorf("invalid recent check")
 		}
+		if entry.UnixMS > 0 {
+			entry.Sample.Time = time.UnixMilli(entry.UnixMS)
+		}
 		if err := validateMonitorSample(entry.Sample, id); err != nil {
 			return nil, err
 		}
-		entries = append(entries, entry)
+		if !entry.Sample.Time.After(time.Now().Add(time.Minute)) {
+			entries = append(entries, entry)
+		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].At < entries[j].At })
 	if len(entries) > 10 {
@@ -173,7 +180,7 @@ func nextCompactSlot(values map[string]string) (slot int, latest int64) {
 			continue
 		}
 		entry, err := cast.FromJSON[monitorRecent](raw)
-		if err == nil && entry.At >= latest {
+		if err == nil && !entry.Sample.Time.After(time.Now().Add(time.Minute)) && entry.At >= latest {
 			latest = entry.At
 			index = cast.Int(field[2:])
 		}
@@ -209,7 +216,7 @@ func (m *Manager) seedCompactLocked(id string) (map[string]string, error) {
 	var latest int64
 	for i, sample := range history {
 		latest = max(sample.Time.UnixMilli(), latest+1)
-		raw, err := cast.ToJSON(monitorRecent{At: latest, Sample: sample})
+		raw, err := cast.ToJSON(monitorRecent{At: latest, UnixMS: sample.Time.UnixMilli(), Sample: sample})
 		if err != nil {
 			return nil, err
 		}
@@ -259,7 +266,7 @@ func (m *Manager) saveCompactLocked(sample MonitorSample) error {
 		slot, latest = nextCompactSlot(values)
 		at = max(at, latest+1)
 	}
-	recent, err := cast.ToJSON(monitorRecent{At: at, Sample: sample})
+	recent, err := cast.ToJSON(monitorRecent{At: at, UnixMS: sample.Time.UnixMilli(), Sample: sample})
 	if err != nil {
 		return err
 	}
@@ -276,13 +283,13 @@ func (m *Manager) saveCompactLocked(sample MonitorSample) error {
 		reply := m.rd.Do("EVAL", `if redis.call('HLEN',KEYS[1])==0 then for field,value in pairs(cjson.decode(ARGV[8])) do redis.call('HSET',KEYS[1],field,value) end end
  local latest=-1;local slot=-1;local expired={}
  for _,field in ipairs(redis.call('HKEYS',KEYS[1])) do
- if string.sub(field,1,2)=='r:' then local v=cjson.decode(redis.call('HGET',KEYS[1],field));if v.at>=latest then latest=v.at;slot=tonumber(string.sub(field,3)) end
- elseif (string.sub(field,1,2)=='d:' and string.sub(field,3)<ARGV[6]) or (string.sub(field,1,2)=='h:' and string.sub(field,3)<ARGV[7]) then table.insert(expired,field) end end
+ if string.sub(field,1,2)=='r:' then local v=cjson.decode(redis.call('HGET',KEYS[1],field));if (v.unixMS or v.at)>tonumber(ARGV[9]) then table.insert(expired,field) elseif v.at>=latest then latest=v.at;slot=tonumber(string.sub(field,3)) end
+ elseif (string.sub(field,1,2)=='d:' and (string.sub(field,3)<ARGV[6] or field>ARGV[1])) or (string.sub(field,1,2)=='h:' and (string.sub(field,3)<ARGV[7] or field>ARGV[2])) then table.insert(expired,field) end end
  local counters={}
  for _,field in ipairs({ARGV[1],ARGV[2]}) do local old=redis.call('HGET',KEYS[1],field);local v=old and cjson.decode(old) or {total=0,times=0,error=''};if v.error~='' and (v.errors or 0)==0 then v.legacyErrors=true end;v.errors=v.errors or 0;v.total=v.total+tonumber(ARGV[3]);v.times=v.times+1;local check=cjson.decode(ARGV[5]).sample;if v.fingerprint and v.fingerprint~=check.fingerprint then v.recent={} end;v.fingerprint=check.fingerprint;v.recent=v.recent or {};table.insert(v.recent,ARGV[4]=='');while #v.recent>5 do table.remove(v.recent,1) end;if ARGV[4]~='' then v.error=ARGV[4];v.errors=v.errors+1;v.output=check.output elseif v.error=='' then v.output=check.output end;counters[field]=cjson.encode(v) end
  for _,field in ipairs(expired) do redis.call('HDEL',KEYS[1],field) end
  for field,value in pairs(counters) do redis.call('HSET',KEYS[1],field,value) end
- local recent=cjson.decode(ARGV[5]);recent.at=math.max(recent.at,latest+1);redis.call('HSET',KEYS[1],string.format('r:%02d',(slot+1)%10),cjson.encode(recent));redis.call('EXPIRE',KEYS[1],2592000);return redis.call('HLEN',KEYS[1])`, 1, m.compactKey(sample.HostID), dayField, hourField, sample.DurationMS, reason, recent, dayCut, hourCut, seed)
+ local recent=cjson.decode(ARGV[5]);recent.at=math.max(recent.at,latest+1);redis.call('HSET',KEYS[1],string.format('r:%02d',(slot+1)%10),cjson.encode(recent));redis.call('EXPIRE',KEYS[1],2592000);return redis.call('HLEN',KEYS[1])`, 1, m.compactKey(sample.HostID), dayField, hourField, sample.DurationMS, reason, recent, dayCut, hourCut, seed, time.Now().Add(time.Minute).UnixMilli())
 		if reply.Error != nil {
 			return reply.Error
 		}

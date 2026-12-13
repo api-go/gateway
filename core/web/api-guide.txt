@@ -78,3 +78,9 @@ curl -fsS "$BASE/api/v1/nodes" -H "Authorization: Bearer $GATEWAY_API_KEY"
 错误可能为纯文本或 JSON {"error":"..."}。
 摘要和加密密钥使用单机/Redis 权威状态。列表隐藏原文、摘要和密文。
 Redis 不可用时拒绝 Key 鉴权。撤销不取消已通过鉴权的在途请求。
+
+
+GET /api/v1/log-collector/recent?app=APP&from=UNIX_SECONDS&to=UNIX_SECONDS&limit=100
+Authorization: Bearer <Gateway API Key>
+
+需要「查询应用日志」权限。选定 Host 的 Key 仅允许查询这些已发布 Host 路由所指向的应用。可选 q 为搜索词，level 为 error 或 warning。field 与 value 组合执行精确字段查询，字段支持 traceid、userid、clientip、sessionid、deviceid。from 含起点、to 不含终点，范围不超过 26 小时。省略时间使用 UTC 当天。limit 最大 1000，partial 表示达到扫描边界。并发达到上限时返回 HTTP 429。应用日志正文已按日志框架规则处理，响应同时提供 JSON 文本和 ANSI 格式文本。

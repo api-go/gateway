@@ -21,6 +21,9 @@ type Config struct {
 	Prefix               string
 	DataDir              string
 	NodeID               string
+	DeploymentRegistry   string // Optional Redis URL for application Discover registration.
+	DeploymentInstallURL string // Optional reachable management URL for node installation.
+	DeploymentListen     string // Defaults to the detected LAN IP on an OS-assigned port.
 	AdminListen          string
 	AdminDisabled        bool   // Management is enabled by default; true closes its listener.
 	HealthHostID         string // Published Host that serves Gateway's local GET /healthz.
@@ -159,6 +162,9 @@ type NodeStatus struct {
 
 func validDomain(domain string) bool {
 	if domain == "*" {
+		return true
+	}
+	if _, ok := adminWildcardPort(domain); ok {
 		return true
 	}
 	if strings.HasPrefix(domain, ":") {

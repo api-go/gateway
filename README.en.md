@@ -1,8 +1,13 @@
-# Gateway v1.5.25
+# Gateway v1.5.35
 
 [中文文档](README.md)
 
 Dynamic HTTP gateway built on `github.com/api-go/service`, with Host drafts, publication and rollback, adaptive HTTPS, quotas, service discovery, monitoring and signed robot alerts.
+
+## Container deployment and node monitoring
+
+The Services workspace manages Docker nodes, applications, artifacts and releases. The service graph includes read-only Discover instances. Monitoring shows node snapshots and history, with configurable thresholds and an optional alert channel.
+
 
 ## Host trash
 
@@ -81,7 +86,7 @@ go build -o gateway .
 ./gateway status
 ```
 
-The management UI is enabled by default on a private address, port 81. Set `Gateway.AdminListen` explicitly when needed; `AdminDisabled: true` disables the management listener. The sole administrator password is configured through the CLI, never command arguments. The private HTTP listener should use a controlled HTTPS ingress when accessed over untrusted networks. No default password is provided.
+The management UI is enabled by default on `0.0.0.0:81`. Startup adds the management port Host (normally `*:81`) with a disabled direct-access blocking ACL. Enable and publish it to block direct connections while preserving the local reverse proxy and authenticated affinity synchronization. Set `Gateway.AdminListen` explicitly when needed; `AdminDisabled: true` disables the management listener. The sole administrator password is configured through the CLI, never command arguments. Host ACLs apply to requests routed through the configured HTTPS Host. Requests directly to port 81 use management authentication and the ACL of a published Host matching the listener destination IP, when configured. No default password is provided.
 
 ```yaml
 service:
@@ -215,3 +220,38 @@ Released GitHub dependencies; no local development replacements. Full tests and 
 v1.5.29: dependency alignment with safe v1.5.6 / crypto v1.5.11. Development uses explicit local replacements; remove before release. Public API unchanged.
 
 Release v1.5.29: verified with published dependencies and GOWORK=off; all temporary replacements have been removed. Earlier development-validation notes describe historical local checks.
+
+### Deployment artifacts (in development)
+
+Gateway opens the LAN-only h2c peer listener at startup. It defaults to the detected private address and an OS-assigned port. Set `DeploymentListen` to override the address. Deployment artifact APIs use the existing administrator session or the wildcard admin Bearer API under `/api/v1/`.
+
+- `PUT /api/deployment/versions/diff` returns the paths to bundle in the delta ZIP. Send `app`, `tag`, optional `base`, and a complete `files` manifest. Each file lists its `path`, lowercase SHA-256 `digest`, `size`, and optional `executable` flag.
+- `PUT /api/deployment/chunks/<sha256>` uploads a ZIP segment. Segments are 5 MiB, with a shorter final segment allowed.
+- `PUT /api/deployment/versions` accepts the manifest with ordered `chunks` and reconstructs a complete version. With Redis, submission is asynchronous.
+- `GET /api/deployment/versions?app=...&tag=...` reports the complete replicas and readiness. Redis mode requires a strict majority of the members recorded at submission.
+
+Use the deployment page to add Docker nodes and manage applications. Before publishing, record and verify the node fingerprint. The installer prints the fingerprint for nodes initialized during onboarding. The installer link expires after 15 minutes and can be redeemed once. Set `DeploymentInstallURL` when nodes need a specific reachable management origin.
+
+The deployment page supports complete ZIP uploads, and the API supports delta archives. Rollouts deploy one instance at a time and probe its published port directly at `/healthz` by default. A custom path or URL such as `http://{address}/ready` can override the probe. Code packages mount at `/app`, configuration files are published into the application working directory, and logs mount at `/logs`. Applications continue registering themselves through Discover.
+
+### Concurrency-based autoscaling
+
+Set `replicas` for the minimum, `maxReplicas` for the maximum, and `concurrency` for the per-instance target. Each autoscaled application needs a dedicated Discover service name and can run one instance per Docker host. Omit `maxReplicas` for a fixed instance count. Use `cpuMilli` (1000 per logical core) and `memoryMiB` to configure Docker limits and scheduling capacity reservations. Zero leaves a resource unlimited.
+
+Gateway samples concurrent Discover proxy requests every five seconds. A scale-up instance must pass its direct health probe. Scale-down starts after one minute of low load, one instance at a time. Active Gateways acknowledge that they have stopped routing new requests to the draining instance and wait for in-flight requests before the container stops. Missing Gateway samples suspend scale-down. The controller restores the minimum healthy count when eligible hosts can fit the configured quotas. Traffic that bypasses Gateway does not contribute to the concurrency signal. The external load balancer is responsible for removing failed Gateway endpoints.
+
+Docker node capacity defaults to 150% CPU and 100% memory. Node management can override either ratio. The ratios govern scheduling, while Docker enforces the configured container limits. The management form prefills 1000 millicores and 2048 MiB for new apps and loads saved quotas for existing apps. Selecting nodes restricts placement to that pool.
+
+App configuration files accept relative paths. They overlay the artifact directory for code packages or mount individually under the image working directory for image-only applications. Existing configuration mount paths remain available. Managed containers are deployed with the Docker restart policy enabled.
+
+The monitor shows container CPU, memory, throttling, OOM, restarts, and cumulative disk and network I/O. Host-network containers have no isolated network byte counts. Discover traffic shows upstream attempts through Gateway, including retries, with observed concurrency, bucketed P95, and the rate of connection errors or HTTP 5xx.
+
+Managed containers receive api-go/log defaults for daily compressed archives under `/logs/service.log`. The service's `./server log` command reads these archives. Images that do not read the log configuration environment variables retain their own logging behavior.
+
+### Managed application logs
+
+In Application Logs settings, select a registered Docker node to run one collector. Collection is disabled by default. Use an absolute storage path on that node or leave it blank for a named Docker volume. The collector binds the node address on port 18182. Stop the collector before selecting another node. Stopping preserves stored logs. The Gateway Linux executable must support the selected node's architecture.
+
+Redeploy applications built with a compatible api-go/service version to inject the collector URL, write token, and application ID. The log page shows the latest 50 records with search and warning/error filters. Configure application log alerts in Services and select a channel from Monitoring. By default, three consecutive one-minute error windows trigger an alert and two healthy windows resolve it.
+
+Use `gateway import-topology --config=FILE < topology.json` to import display-only relations into the shared Gateway state.

@@ -417,7 +417,12 @@ func (m *Manager) latestMonitor(id string) (MonitorSample, error) {
 	if len(history) == 0 {
 		return MonitorSample{}, nil
 	}
-	return copyMonitorSample(history[len(history)-1]), nil
+	for i := len(history) - 1; i >= 0; i-- {
+		if !history[i].Time.After(time.Now().Add(time.Minute)) {
+			return copyMonitorSample(history[i]), nil
+		}
+	}
+	return MonitorSample{}, nil
 }
 func (m *Manager) saveSample(sample MonitorSample) error {
 	m.monitorMu.Lock()

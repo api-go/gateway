@@ -1,6 +1,8 @@
 package gateway_test
 
 import (
+	"context"
+	"fmt"
 	"github.com/api-go/cast"
 	"github.com/api-go/discover"
 	"github.com/api-go/file"
@@ -9,8 +11,6 @@ import (
 	"github.com/api-go/redis"
 	"github.com/api-go/service"
 	"github.com/api-go/timer"
-	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +25,9 @@ func TestDefaultMonitorAllDomainsAndHourlyHistory(t *testing.T) {
 	m, _, config := manager(t)
 	var first, second atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			t.Errorf("default monitor path = %q, want /healthz", r.URL.Path)
+		}
 		if r.Host == "first.test" {
 			first.Add(1)
 		} else if r.Host == "second.test" {
@@ -84,6 +87,11 @@ func TestDefaultMonitorAllDomainsAndHourlyHistory(t *testing.T) {
 	rows, err = m.MonitorMatrix()
 	if err != nil || len(rows[0].Days) != 1 || len(rows[0].Buckets) != 1 {
 		t.Fatal("compact day/hour statistics missing", rows, err)
+	}
+	for _, bucket := range []gateway.MonitorBucket{rows[0].Days[0], rows[0].Buckets[0]} {
+		if bucket.UnixMS != bucket.Time.UnixMilli() {
+			t.Fatalf("monitor period timestamp %d does not represent %v", bucket.UnixMS, bucket.Time)
+		}
 	}
 	files, err := file.ReadDir(filepath.Join(config.DataDir, "monitor-compact"))
 	if err != nil || len(files) != 1 {

@@ -95,6 +95,10 @@ func TestAPIKeyLifecycleAndHostPermissions(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	readonly := create([]string{"read"})
+	if w := machineRequest(t, h, "/api/v1/log-collector/recent?app=demo", cast.String(readonly["token"]), nil); w.Code != 403 {
+		t.Fatalf("plain read permission allowed log access: %d", w.Code)
+	}
+
 	if w := machineRequest(t, h, "/api/v1/delete", cast.String(readonly["token"]), map[string]any{"host": map[string]string{"id": "test-host"}}); w.Code != 403 {
 		t.Fatal("permission bypass")
 	}

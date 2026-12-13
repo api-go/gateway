@@ -41,7 +41,7 @@ func TestAffinityLVSWorker(t *testing.T) {
 	gateway.GatewayConf = conf
 	service.Config.App = conf.NodeID
 	service.Config.Listen = "127.0.0.1:0,http"
-	service.Config.Register = "redis://127.0.0.1:6379/15"
+	service.Config.Register = conf.Redis
 	service.Config.NoLogGets = true
 	service.Config.AutoCertDir = conf.DataDir
 	service.Config.Calls = map[string]service.CallConfig{appName: {Timeout: 5000}}

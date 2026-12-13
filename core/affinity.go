@@ -1,11 +1,11 @@
 package gateway
 
 import (
-	"github.com/api-go/discover"
-	"github.com/api-go/service"
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/api-go/discover"
+	"github.com/api-go/service"
 	"net/http"
 	"strings"
 	"sync"
@@ -25,7 +25,17 @@ func installAffinityBalancer() {
 	affinityInstall.Do(func() { discover.SetLoadBalancer(&affinityBalancer{}) })
 }
 
-type affinityBalancer struct{ discover.DefaultLoadBalancer }
+type affinityBalancer struct {
+	discover.DefaultLoadBalancer
+	attempts sync.Map
+}
+
+func (lb *affinityBalancer) Response(app *discover.AppClient, node *discover.NodeInfo, err error, response *http.Response, elapsed time.Duration) {
+	lb.DefaultLoadBalancer.Response(app, node, err, response, elapsed)
+	if entry, ok := lb.attempts.LoadAndDelete(app); ok {
+		entry.(*Manager).recordDeploymentAttempt(app.App, elapsed, err != nil || response == nil || response.StatusCode >= 500)
+	}
+}
 
 func validateAffinityRules(rules []AffinityRule) error {
 	if len(rules) > 100 {
@@ -253,9 +263,19 @@ func chooseAffinityChain(chain []string, nodes []*discover.NodeInfo) *discover.N
 	}
 	return nil
 }
-func (lb *affinityBalancer) Next(app *discover.AppClient, nodes []*discover.NodeInfo, request *http.Request) *discover.NodeInfo {
+func (lb *affinityBalancer) Next(app *discover.AppClient, nodes []*discover.NodeInfo, request *http.Request) (selected *discover.NodeInfo) {
 	if request == nil {
 		return lb.DefaultLoadBalancer.Next(app, nodes, request)
+	}
+	if manager, ok := request.Context().Value(deploymentRoutingKey{}).(*Manager); ok {
+		manager.deploymentTrafficMu.RLock()
+		defer manager.deploymentTrafficMu.RUnlock()
+		nodes = manager.deploymentTrafficNodes(app.App, nodes)
+		defer func() {
+			if manager.trackDeploymentSelection(app.App, selected, request) {
+				lb.attempts.Store(app, manager)
+			}
+		}()
 	}
 	value, ok := request.Context().Value(affinityContextKey{}).(affinityRequest)
 	if !ok {

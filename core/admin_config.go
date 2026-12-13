@@ -1,68 +1,18 @@
 package gateway
 
 import (
+	"fmt"
 	"github.com/api-go/encoding"
 	"github.com/api-go/file"
 	"github.com/api-go/safe"
-	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 )
 
-// DefaultAdminListen prefers an active private IPv4 address on a non-tunnel interface.
-// Enumeration cannot prove an interface is the intended LAN; explicit AdminListen wins.
+// DefaultAdminListen returns the IPv4 wildcard management listener.
 func DefaultAdminListen() (string, error) {
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return "127.0.0.1:81", nil
-	}
-	sort.Slice(interfaces, func(i, j int) bool { return interfaces[i].Index < interfaces[j].Index })
-	ipv6 := ""
-	for _, network := range interfaces {
-		if network.Flags&net.FlagUp == 0 || network.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		name := strings.ToLower(network.Name)
-		excluded := false
-		for _, prefix := range []string{"docker", "veth", "br-", "virbr", "tun", "tap", "utun", "wg", "tailscale", "zt"} {
-			if strings.HasPrefix(name, prefix) {
-				excluded = true
-				break
-			}
-		}
-		if excluded {
-			continue
-		}
-		addresses, err := network.Addrs()
-		if err != nil {
-			continue
-		}
-		sort.Slice(addresses, func(i, j int) bool { return addresses[i].String() < addresses[j].String() })
-		for _, address := range addresses {
-			prefix, err := netip.ParsePrefix(address.String())
-			if err != nil {
-				continue
-			}
-			ip := prefix.Addr().Unmap()
-			if !ip.IsPrivate() || ip.IsLoopback() {
-				continue
-			}
-			if ip.Is4() {
-				return net.JoinHostPort(ip.String(), "81"), nil
-			}
-			if ipv6 == "" {
-				ipv6 = net.JoinHostPort(ip.String(), "81")
-			}
-		}
-	}
-	if ipv6 != "" {
-		return ipv6, nil
-	}
-	return "127.0.0.1:81", nil
+	return "0.0.0.0:81", nil
 }
 
 func resolveAdminConfig(config *Config) error {
@@ -91,7 +41,7 @@ func WriteDefaultAdminConfig(name string, config Config) error {
 	if err := resolveAdminConfig(&config); err != nil {
 		return err
 	}
-	value := fmt.Sprintf("# Gateway management; explicit listen avoids reselecting after network changes.\nAdminDisabled: %t\nAdminListen: %q\n", config.AdminDisabled, config.AdminListen)
+	value := fmt.Sprintf("# Gateway management; set AdminListen to override the default IPv4 wildcard.\nAdminDisabled: %t\nAdminListen: %q\n", config.AdminDisabled, config.AdminListen)
 	temporary := filepath.Join(filepath.Dir(name), ".go-gateway-config-"+encoding.Hex(safe.MakeSafeToken(6)))
 	if err := privateWrite(temporary, []byte(value)); err != nil {
 		return err

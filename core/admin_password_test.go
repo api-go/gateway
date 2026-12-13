@@ -5,7 +5,6 @@ import (
 	"github.com/api-go/gateway/core"
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
-	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -63,18 +62,13 @@ func TestUninitializedAdminLockedAndCommandPasswordSurvivesRestart(t *testing.T)
 	login(t, second.AdminHandler(), "admin", "command-set-password")
 }
 
-func TestGeneratedAdminConfigPreservesExistingAndDefaultIsPrivate(t *testing.T) {
+func TestGeneratedAdminConfigPreservesExistingAndDefaultIsWildcard(t *testing.T) {
 	listen, err := gateway.DefaultAdminListen()
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, port, err := net.SplitHostPort(listen)
-	if err != nil || port != "81" {
+	if listen != "0.0.0.0:81" {
 		t.Fatalf("default %q", listen)
-	}
-	ip := net.ParseIP(host)
-	if ip == nil || (!ip.IsPrivate() && !ip.IsLoopback()) {
-		t.Fatalf("public default %q", listen)
 	}
 	name := filepath.Join(t.TempDir(), "gateway.yaml")
 	if err := gateway.WriteDefaultAdminConfig(name, gateway.Config{AdminListen: "192.168.20.2:81"}); err != nil {

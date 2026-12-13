@@ -55,7 +55,10 @@ func monitorDefaults(value MonitorConfig) MonitorConfig {
 		value.IntervalSeconds = 60
 	}
 	if value.Path == "" {
-		value.Path = "/"
+		value.Path = "/healthz"
+		if value.ExpectedStatus == 0 {
+			value.ExpectedStatus = 200
+		}
 	}
 	if value.FailureThreshold == 0 {
 		value.FailureThreshold = 3

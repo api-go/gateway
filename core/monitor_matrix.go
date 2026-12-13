@@ -12,8 +12,11 @@ import (
 )
 
 type MonitorBucket struct {
+	States          []string
+	Instances       *deploymentInstanceRound
 	Recent          []bool // Up to five results in completion order, oldest first.
 	Time            time.Time
+	UnixMS          int64
 	Checks          int
 	Successes       int
 	DurationTotalMS int64
@@ -188,6 +191,12 @@ func (m *Manager) monitorMatrix(allowsHost func(string) bool) ([]MonitorMatrixRo
 			row.Error = "历史统计不可用"
 		} else {
 			row.Buckets = buckets
+		}
+		for i := range row.Buckets {
+			row.Buckets[i].UnixMS = row.Buckets[i].Time.UnixMilli()
+		}
+		for i := range row.Days {
+			row.Days[i].UnixMS = row.Days[i].Time.UnixMilli()
 		}
 		rows = append(rows, row)
 	}

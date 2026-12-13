@@ -78,12 +78,12 @@ func (m *Manager) handleAPIKeys(w http.ResponseWriter, r *http.Request, actor st
 	var entry APIKey
 	switch r.URL.Path {
 	case "/api/keys/create", "/api/keys/update":
-		if len(input.Permissions) == 0 || len(input.Permissions) > 6 || len(input.HostIDs) == 0 || len(input.HostIDs) > 100 {
+		if len(input.Permissions) == 0 || len(input.Permissions) > 7 || len(input.HostIDs) == 0 || len(input.HostIDs) > 100 {
 			http.Error(w, "invalid API key settings", 400)
 			return
 		}
 		for _, permission := range input.Permissions {
-			if !slices.Contains([]string{"read", "draft", "publish", "delete", "admin", "write"}, permission) {
+			if !slices.Contains([]string{"read", "draft", "publish", "delete", "admin", "write", "logs"}, permission) {
 				http.Error(w, "invalid permission", 400)
 				return
 			}
@@ -231,6 +231,18 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, "/api/v1/")
+	if action == "log-collector/recent" || action == "log-collector/tail" {
+		if r.Method != "GET" {
+			http.Error(w, "method not allowed", 405)
+			return
+		}
+		if !slices.Contains(key.Permissions, "logs") && !keyAllows(key, "admin", "*") {
+			http.Error(w, "permission denied", 403)
+			return
+		}
+		m.recentApplicationLogs(w, r, &key)
+		return
+	}
 	actor := "api-key:" + key.ID
 	if keyAllows(key, "admin", "*") {
 		request := r.Clone(r.Context())
@@ -371,4 +383,21 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 // zero wall-clock mean unset; genuine nonzero expiry times remain effective.
 func apiKeyHasExpiry(t time.Time) bool {
 	return !t.IsZero() && !(t.Year() == 1 && t.Month() == time.January && t.Day() == 1 && t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0)
+}
+
+func (m *Manager) keyAllowsApplicationLogs(key APIKey, app deploymentApp) bool {
+	if keyAllows(key, "admin", "*") || keyAllows(key, "logs", "*") {
+		return true
+	}
+	for _, record := range m.Hosts() {
+		host := record.Current
+		if host == nil || !host.Enabled || !keyAllows(key, "logs", host.ID) {
+			continue
+		}
+		services := deploymentHostServices(host)
+		if services[app.ID] || (app.Service != "" && services[app.Service]) {
+			return true
+		}
+	}
+	return false
 }

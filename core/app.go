@@ -20,12 +20,15 @@ import (
 
 // GatewayApp implements starter lifecycle and hosts the optional management server.
 type GatewayApp struct {
-	manager       *Manager
-	admin         *http.Server
-	adminListener net.Listener
-	scheduler     *task.Scheduler
-	legacyMu      sync.Mutex
-	legacy        map[string]*service.PreparedHostPolicy
+	manager          *Manager
+	admin            *http.Server
+	adminListener    net.Listener
+	deploymentPeer   *http.Server
+	deploymentAddr   string
+	deploymentClient *http.Client
+	scheduler        *task.Scheduler
+	legacyMu         sync.Mutex
+	legacy           map[string]*service.PreparedHostPolicy
 }
 
 func NewGatewayApp() *GatewayApp        { return &GatewayApp{} }
@@ -33,6 +36,11 @@ func (g *GatewayApp) Manager() *Manager { return g.manager }
 func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 	if logger == nil {
 		logger = log.DefaultLogger
+	}
+	// A Gateway remains a public ingress when it also has a Discover app name.
+	// Set the ingress default here so Service cannot select a random h2c listener.
+	if strings.TrimSpace(service.DefaultServer.Config.Listen) == "" {
+		service.DefaultServer.Config.Listen = ":80,http|:443,https"
 	}
 	manager, err := NewManager(GatewayConf, service.DefaultServer)
 	if err != nil {
@@ -46,6 +54,10 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 			return err
 		}
 		g.adminListener = listener
+		manager.deploymentAdminAddr = listener.Addr().String()
+		if err := manager.ensureAdminPortHost(listener.Addr()); err != nil {
+			logger.Warning("gateway management port template pending", "error", err.Error())
+		}
 		g.admin = &http.Server{Handler: manager.AdminHandler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 		go func() {
 			if err := g.admin.Serve(listener); err != nil && err != http.ErrServerClosed {
@@ -57,14 +69,35 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 	if g.adminListener != nil {
 		syncAddress = g.adminListener.Addr()
 	}
-	if err := manager.startAffinitySync(syncAddress); err != nil {
-		return err
-	}
 	if err := service.DefaultServer.Start(ctx, logger); err != nil {
 		if g.admin != nil {
 			g.admin.Close()
 		}
 		manager.Close()
+		return err
+	}
+	if listener, err := manager.deploymentPeerListener(); err != nil {
+		logger.Warning("gateway deployment listener unavailable", "error", err.Error())
+	} else {
+		protocols := new(http.Protocols)
+		protocols.SetUnencryptedHTTP2(true)
+		g.deploymentPeer = &http.Server{
+			Handler: http.HandlerFunc(manager.deploymentPeerHandler), Protocols: protocols,
+			ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
+		}
+		g.deploymentAddr = listener.Addr().String()
+		if manager.config.AffinityAdvertise == "" {
+			syncAddress = affinityInternalAddress{listener.Addr()}
+		}
+		g.deploymentClient = deploymentPeerClient()
+		peer := g.deploymentPeer
+		go func() {
+			if err := peer.Serve(listener); err != nil && err != http.ErrServerClosed {
+				logger.Error("gateway deployment listener stopped", "error", err.Error())
+			}
+		}()
+	}
+	if err := manager.startAffinitySync(syncAddress); err != nil {
 		return err
 	}
 	// Gateway is an ingress and discovery client, not a business upstream.
@@ -115,6 +148,8 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 		}
 		return err
 	}, task.Config{Policy: task.PolicySkip, Timeout: 30 * time.Second, SuppressSuccessLog: true})
+	g.scheduler.Add("gateway-certificate-alerts", "@every 1m", manager.sendCertificateAlerts,
+		task.Config{Policy: task.PolicySkip, Timeout: 50 * time.Second, SuppressSuccessLog: true})
 	g.scheduler.Add("gateway-log-retention", "@every 24h", func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -122,7 +157,52 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 		conf := log.DefaultConfig()
 		return PruneGatewayLogs(conf, manager.config.LogRetentionDays, time.Now())
 	}, task.Config{Policy: task.PolicySkip, Timeout: 30 * time.Second, SuppressSuccessLog: true})
+	if err := manager.deploymentSyncKey(); err != nil {
+		logger.Warning("gateway deployment key initialization will retry", "error", err.Error())
+	}
+	g.scheduler.Add("gateway-deployment-key", "@every 5s", func(ctx context.Context) error {
+		return manager.deploymentSyncKey()
+	}, task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})
+	if g.deploymentPeer != nil {
+		g.scheduler.Add("gateway-deployment-traffic", "@every 5s", manager.sampleDeploymentTraffic,
+			task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})
+		g.scheduler.Add("gateway-deployment-endpoints", "@every 5s", manager.refreshDeploymentInstanceEndpoints,
+			task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})
+		g.scheduler.Add("gateway-deployment-rollout", "@every 5s", func(ctx context.Context) error {
+			return manager.runDeploymentWorker(ctx)
+		}, task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Minute, SuppressSuccessLog: true})
+	}
+	if g.deploymentPeer != nil && manager.rd != nil {
+		g.scheduler.Add("gateway-deployment-sync", "@every 5s", func(ctx context.Context) error {
+			return manager.syncDeploymentVersions(ctx, g.deploymentClient)
+		}, task.Config{Policy: task.PolicySkip, Timeout: time.Minute, SuppressSuccessLog: true})
+		g.scheduler.Add("gateway-deployment-peer", "@every 5s", func(ctx context.Context) error {
+			if err := manager.rd.Do("SADD", manager.deploymentRedisKey("members"), manager.config.NodeID).Error; err != nil {
+				return err
+			}
+			return manager.rd.Do("SET", manager.deploymentRedisKey("peer:"+manager.config.NodeID), g.deploymentAddr, "EX", 20).Error
+		}, task.Config{Policy: task.PolicySkip, Timeout: 5 * time.Second, SuppressSuccessLog: true})
+	}
+	g.scheduler.Add("gateway-log-collector", "@every 30s", manager.runLogCollectorWorker,
+		task.Config{Policy: task.PolicySkip, Timeout: 3 * time.Minute, SuppressSuccessLog: true})
+	g.scheduler.Add("gateway-deployment-resources", "@every 60s", manager.runDeploymentResources,
+		task.Config{Policy: task.PolicySkip, Timeout: 50 * time.Second, SuppressSuccessLog: true})
+	g.scheduler.Add("gateway-container-resources", "@every 60s", manager.runDeploymentContainerResources,
+		task.Config{Policy: task.PolicySkip, Timeout: 50 * time.Second, SuppressSuccessLog: true})
+	g.scheduler.Add("gateway-instance-monitor", "@every 60s", manager.runDeploymentInstanceMonitor,
+		task.Config{Policy: task.PolicySkip, Timeout: 50 * time.Second, SuppressSuccessLog: true})
 	g.scheduler.Start(context.Background(), logger)
+	g.scheduler.Run("gateway-instance-monitor")
+	g.scheduler.Run("gateway-deployment-resources")
+	g.scheduler.Run("gateway-container-resources")
+	if g.deploymentPeer != nil && manager.rd != nil {
+		manager.rd.Subscribe(manager.deploymentRedisKey("notify"), nil, func([]byte) {
+			g.scheduler.Run("gateway-deployment-sync")
+			g.scheduler.Run("gateway-deployment-rollout")
+		})
+		g.scheduler.Run("gateway-deployment-peer")
+		g.scheduler.Run("gateway-deployment-sync")
+	}
 	g.scheduler.Run("gateway-log-retention")
 	// Prime startup immediately; later ticks continue fairly in batches of four.
 	g.scheduler.Run("gateway-monitor")
@@ -139,13 +219,27 @@ func (g *GatewayApp) AdminAddr() string {
 }
 func (g *GatewayApp) Stop(ctx context.Context) error {
 	var first error
+	if g.deploymentPeer != nil {
+		first = g.deploymentPeer.Shutdown(ctx)
+		if first != nil {
+			_ = g.deploymentPeer.Close()
+		}
+	}
 	if g.scheduler != nil {
-		first = g.scheduler.Stop(ctx)
+		if err := g.scheduler.Stop(ctx); first == nil {
+			first = err
+		}
+	}
+	if g.deploymentClient != nil {
+		g.deploymentClient.CloseIdleConnections()
 	}
 	if g.manager != nil {
 		g.manager.stopAffinitySync()
 	}
 	if g.manager != nil && g.manager.rd != nil {
+		if g.deploymentPeer != nil {
+			g.manager.rd.Unsubscribe(g.manager.deploymentRedisKey("notify"))
+		}
 		g.manager.rd.Unsubscribe(g.manager.config.Prefix + ":manage")
 		g.manager.rd.Unsubscribe(g.manager.config.Prefix + ":channel")
 		g.manager.rd.Stop()

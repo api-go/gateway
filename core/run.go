@@ -11,6 +11,13 @@ import (
 )
 
 func Run() {
+	if len(os.Args) > 1 && os.Args[1] == "log-collector" {
+		if err := runLogCollectorCommand(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	// Reading logs must not depend on gateway administration or registry setup.
 	if len(os.Args) > 1 && (os.Args[1] == "log" || os.Args[1] == "logv") {
 		if err := starter.Start(); err != nil {
@@ -54,14 +61,28 @@ func Run() {
 			os.Exit(1)
 		}
 	})
+	starter.AddCommand("import-topology", "Import display-only topology edges from JSON on stdin", func() {
+		if err := importDeploymentRelations(GatewayConf, os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	})
+	starter.AddCommand("admin-port", "Allow or block direct access with the default management-port ACL", func() {
+		if err := adminPortACLCommand(GatewayConf, os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("Management port ACL: %s\n", os.Args[2])
+	})
 	// 2. 初始化 Starter 信息
 	starter.SetAppInfo("gateway", "1.5.25")
 	starter.SetUsage(`High-performance API gateway based on github.com/api-go/service.
 Full Guide: https://github.com/api-go/service
 
+Default ingress: HTTP 80 and HTTPS 443. Administration: HTTP 81.
+
 Example env.yml:
   service:
-    Listen: ":80"
     Proxies:
       "api.example.com":
         "/user/*": "user-svc/v1/*"  # KV Mode

@@ -1,13 +1,13 @@
 package gateway
 
 import (
+	"context"
+	"fmt"
 	"github.com/api-go/cast"
 	"github.com/api-go/encoding"
 	gohttp "github.com/api-go/http"
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
-	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -18,14 +18,14 @@ import (
 
 const affinityPeerPath = "/api/affinity/peer"
 
+type affinityInternalAddress struct{ net.Addr }
+
 func (m *Manager) affinityAdvertise(address net.Addr) string {
-	if m.config.AdminDisabled {
-		return ""
-	}
+	_, internal := address.(affinityInternalAddress)
 	if m.config.AffinityAdvertise != "" {
 		return strings.TrimSuffix(m.config.AffinityAdvertise, "/")
 	}
-	if address == nil {
+	if address == nil || (!internal && m.config.AdminDisabled) {
 		return ""
 	}
 	host, port, err := net.SplitHostPort(address.String())
@@ -33,10 +33,32 @@ func (m *Manager) affinityAdvertise(address net.Addr) string {
 		return ""
 	}
 	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = service.GetServerIp()
+		host = m.clusterSourceAddress()
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+		return ""
+	}
+	if internal {
+		return "h2c://" + net.JoinHostPort(host, port)
 	}
 	return "http://" + net.JoinHostPort(host, port)
 }
+
+// Prefer the route to the shared registry over the default Internet route.
+func (m *Manager) clusterSourceAddress() string {
+	if m.rd != nil && m.rd.Config != nil {
+		conn, err := net.DialTimeout("udp", m.rd.Config.Host, time.Second)
+		if err == nil {
+			defer conn.Close()
+			if addr, ok := conn.LocalAddr().(*net.UDPAddr); ok && addr.IP.IsGlobalUnicast() {
+				return addr.IP.String()
+			}
+		}
+	}
+	return service.GetServerIp()
+}
+
 func (m *Manager) affinityPeerToken(path string) (string, error) {
 	return m.seal([]byte(m.config.Prefix + "\n" + cast.String(time.Now().Unix()) + "\n" + path))
 }
@@ -132,12 +154,18 @@ func absAffinityTime(n int64) int64 {
 }
 func (m *Manager) joinAffinityPeer(ctx context.Context, base string) error {
 	parsed, err := url.Parse(base)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "h2c") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return fmt.Errorf("invalid peer address")
 	}
-	client := gohttp.NewClient(5 * time.Second)
-	defer client.GetRawClient().CloseIdleConnections()
-	client.GetRawClient().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client := gohttp.NewClient(5 * time.Second).GetRawClient()
+	if parsed.Scheme == "h2c" {
+		client = deploymentPeerClient()
+		client.Timeout = 5 * time.Second
+		parsed.Scheme = "http"
+		base = parsed.String()
+	}
+	defer client.CloseIdleConnections()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	token := ""
 	offset := 0
 	cursor := ""
@@ -157,7 +185,7 @@ func (m *Manager) joinAffinityPeer(ctx context.Context, base string) error {
 			return err
 		}
 		request.Header.Set("X-Gateway-Peer", auth)
-		response, err := client.GetRawClient().Do(request)
+		response, err := client.Do(request)
 		if err != nil {
 			return fmt.Errorf("peer snapshot unavailable")
 		}

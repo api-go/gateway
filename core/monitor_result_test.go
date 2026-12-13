@@ -22,6 +22,7 @@ func TestRedirectAvailableAndExplicitStatusStrict(t *testing.T) {
 	}))
 	defer upstream.Close()
 	host := baseHost()
+	host.Monitor.Path = "/"
 	host.Proxies = []service.ProxyRule{{Path: "/*", To: upstream.URL}}
 	record := savePublish(t, m, host, 0)
 	sample, err := m.RunMonitorCheck(context.Background(), host.ID)
