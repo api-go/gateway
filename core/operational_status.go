@@ -171,21 +171,29 @@ func (m *Manager) handleOperationalStatus(w http.ResponseWriter, r *http.Request
 			alerts["certificates"]++
 		}
 	}
+	deploymentAlerts := make(map[string][]string)
 	for id, app := range state.Apps {
 		logAlert := m.applicationLogAlertActive(id, app)
 		if logAlert {
 			alerts["logs"]++
 		}
-		if logAlert || state.Releases[id].Error != "" {
+		if logAlert {
+			deploymentAlerts[id] = append(deploymentAlerts[id], "应用日志错误达到告警阈值")
+		}
+		if reason := state.Releases[id].Error; reason != "" {
+			deploymentAlerts[id] = append(deploymentAlerts[id], reason)
+		}
+		if len(deploymentAlerts[id]) > 0 {
 			alerts["deployment"]++
 		}
 	}
-	if runtime.State == "unavailable" {
+	collectorUnavailable := runtime.State == "unavailable"
+	if collectorUnavailable {
 		alerts["logs"]++
 		alerts["deployment"]++
 	}
 	alerts["monitor"] = alerts["hosts"] + alerts["certificates"] + alerts["logs"]
-	writeJSON(w, 200, map[string]any{"nodes": len(state.Nodes), "applications": len(runtime.Apps), "alerts": alerts})
+	writeJSON(w, 200, map[string]any{"nodes": len(state.Nodes), "applications": len(runtime.Apps), "alerts": alerts, "deploymentAlerts": deploymentAlerts, "collectorUnavailable": collectorUnavailable})
 }
 
 func (m *Manager) monitoredCertificates() []CertificateRecord {

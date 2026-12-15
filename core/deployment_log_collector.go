@@ -228,7 +228,7 @@ func (m *Manager) handleLogCollector(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case (r.Method == http.MethodGet || r.Method == http.MethodPost) && r.URL.Path == "/api/log-collector/rebuild":
 		m.handleLogIndexRebuild(w, r)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/log-collector/topology":
+	case r.Method == http.MethodGet && (r.URL.Path == "/api/log-collector/topology" || r.URL.Path == "/api/log-collector/topology-stream"):
 		m.handleCallTopology(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/log-collector":
 		state, _, err := m.loadDeployments()

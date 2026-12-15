@@ -73,22 +73,149 @@ function deploymentCallDetails(title, edges, item) {
   if (!dialog.open) dialog.showModal();
 }
 
+function renderDeploymentAlerts() {
+  const failures = deploymentCalls.edges.filter(edge => deploymentCallLevel(edge) === 'error');
+  const applications = Object.entries(deploymentAlertDetails).sort(([a], [b]) => a.localeCompare(b));
+  const results = $('deploymentAlertsResults');
+  const markup = '<p>' + deploymentOperationalAlerts + ' 项服务告警、' + failures.length + ' 条失败调用</p>' +
+    (applications.length || deploymentCollectorUnavailable ? '<ul>' + applications.map(([id, reasons]) =>
+      '<li><button type="button" data-alert-app="' + esc(id) + '">' + esc(id) + '</button> · ' + esc(reasons.join('；')) + '</li>'
+    ).join('') + (deploymentCollectorUnavailable ? '<li><button type="button" data-alert-collector>日志采集器</button> · 连接不可用</li>' : '') + '</ul>' : '') +
+    (failures.length ? '<ul>' + failures.map(edge =>
+      '<li><button type="button" data-alert-from="' + esc(edge.from) + '" data-alert-to="' + esc(edge.to) + '">' +
+      esc(edge.from + ' → ' + edge.to) + '</button></li>'
+    ).join('') + '</ul>' : '');
+  if (results.innerHTML === markup) return;
+  const focused = results.contains(document.activeElement) ? document.activeElement : null;
+  results.innerHTML = markup;
+  if (focused) {
+    const replacement = [...results.querySelectorAll('button')].find(button =>
+      JSON.stringify(button.dataset) === JSON.stringify(focused.dataset));
+    (replacement || $('deploymentAlertsDialog').querySelector('header button')).focus();
+  }
+}
+
+$('deploymentAlertsResults').onclick = event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {alertApp, alertFrom, alertTo} = button.dataset;
+  const edge = deploymentCalls.edges.find(entry => entry.from === alertFrom && entry.to === alertTo);
+  $('deploymentAlertsDialog').close();
+  run(async () => {
+    if (button.hasAttribute('data-alert-collector')) {
+      await navigatePage('logs');
+      $('openLogCollectorSettings').click();
+      return;
+    }
+    await navigatePage('deployment');
+    if (alertApp) {
+      const item = deploymentItems.find(entry => entry.id === alertApp);
+      if (!item) throw Error('应用已不可用');
+      openDeploymentItem(item);
+    } else if (edge) {
+      deploymentMode = 'graph';
+      $('deploymentSearch').value = '';
+      const caller = deploymentItems.find(item => item.id === alertFrom || item.service === alertFrom);
+      deploymentFocus = caller?.id || '';
+      renderDeploymentView();
+      deploymentCallDetails(alertFrom + ' → ' + alertTo, [[alertFrom, alertTo, edge]]);
+    }
+  });
+};
+
+document.querySelector('[data-nav-alert="deployment"]').onclick = () => {
+  renderDeploymentAlerts();
+  $('deploymentAlertsDialog').showModal();
+};
+
 function deploymentCallFor(items, caller, called) {
+  const source = items.find(item => item.id === caller);
   const target = items.find(item => item.id === called);
-  return deploymentCalls.edges.find(edge => edge.from === caller && (edge.to === called || edge.to === target?.service));
+  return deploymentCalls.edges.find(edge => (edge.from === caller || edge.from === source?.service) &&
+    (edge.to === called || edge.to === target?.service));
+}
+
+const deploymentTopologyFallbackInterval = 5000;
+const deploymentTopologyBadgeInterval = 30000;
+let deploymentTopologyStream = null;
+let deploymentTopologyLive = false;
+let deploymentCallsRequestedAt = -Infinity;
+let deploymentCallsPending = false;
+
+function deploymentGraphSignature(edges) {
+  return JSON.stringify(edges.map(edge => [
+    edge.from, edge.to, deploymentCallLevel(edge), deploymentCallWidth(edge),
+  ]));
 }
 
 async function refreshDeploymentCalls() {
-  if (!session || document.hidden) return;
-  try { deploymentCalls = await api('log-collector/topology'); }
-  catch { deploymentCalls = {...deploymentCalls, unavailable: true}; }
-  deploymentCalls.edges ||= [];
+  if (!session || document.hidden || deploymentCallsPending) return;
+  deploymentCallsPending = true;
+  deploymentCallsRequestedAt = performance.now();
+  const activeSession = session;
+  try {
+    const result = await api('log-collector/topology', undefined, AbortSignal.timeout(10000));
+    if (session !== activeSession || deploymentTopologyLive) return;
+    applyDeploymentCalls(result);
+  } catch {
+    if (session !== activeSession || deploymentTopologyLive) return;
+    applyDeploymentCalls({...deploymentCalls, unavailable: true});
+  } finally {
+    deploymentCallsPending = false;
+  }
+}
+
+function applyDeploymentCalls(result) {
+  const previousSignature = deploymentGraphSignature(deploymentCalls.edges);
+  deploymentCalls = {...result, edges: result.edges || []};
   updateDeploymentAlertBadge();
-  if ($('app').dataset.page === 'deployment') renderDeploymentView();
+  if ($('app').dataset.page !== 'deployment' || deploymentMode !== 'graph') return;
+  if (previousSignature !== deploymentGraphSignature(deploymentCalls.edges)) {
+    renderDeploymentView();
+  } else {
+    // Canvas hit targets retain the latest call details even when their geometry is unchanged.
+    for (const link of deploymentEdgePaths) {
+      link.edge = deploymentCallFor(deploymentItems, link.caller, link.called);
+    }
+  }
 }
 
 $('deploymentCallClose').onclick = () => $('deploymentCallDialog').close();
-setInterval(refreshDeploymentCalls, 30000);
+function syncDeploymentTopologyStream() {
+  const active = session && !document.hidden && $('app').dataset.page === 'deployment';
+  if (!active) {
+    deploymentTopologyStream?.close();
+    deploymentTopologyStream = null;
+    deploymentTopologyLive = false;
+    return;
+  }
+  if (deploymentTopologyStream) return;
+  const source = new EventSource('/api/log-collector/topology-stream');
+  deploymentTopologyStream = source;
+  source.addEventListener('topology', event => {
+    if (deploymentTopologyStream !== source) return;
+    const snapshot = JSON.parse(event.data);
+    deploymentTopologyLive = true;
+    applyDeploymentCalls(snapshot);
+  });
+  source.onerror = () => {
+    if (deploymentTopologyStream !== source) return;
+    deploymentTopologyLive = false;
+    if (source.readyState === EventSource.CLOSED) {
+      deploymentTopologyStream = null;
+    }
+    if (performance.now() - deploymentCallsRequestedAt >= deploymentTopologyFallbackInterval - 100) void refreshDeploymentCalls();
+  };
+}
+
+setInterval(() => {
+  const interval = $('app').dataset.page === 'deployment' ? deploymentTopologyFallbackInterval : deploymentTopologyBadgeInterval;
+  if (!deploymentTopologyLive && performance.now() - deploymentCallsRequestedAt >= interval - 100) {
+    void refreshDeploymentCalls();
+  }
+  syncDeploymentTopologyStream();
+}, deploymentTopologyFallbackInterval);
+document.addEventListener('visibilitychange', syncDeploymentTopologyStream);
 async function loadDeploymentCount() {
   const data = await api('deployment?summary=1');
   const names = new Set(Object.keys(data.discover || {}));
@@ -269,7 +396,8 @@ function renderDeploymentView() {
   $('deploymentMessage').textContent = deploymentState.discoverError ||
     (count ? count + ' 个服务' : search ? '没有匹配的服务' : '暂无服务');
   if (graph) {
-    const layers = deploymentLayers(items);
+    const connections = deploymentConnections(items);
+    const layers = deploymentLayers(items, connections);
     const maxColumns = layers.length || 4;
     const columns = Array.from({length:maxColumns},()=>[]);
     const positionById = new Map();
@@ -290,11 +418,11 @@ function renderDeploymentView() {
       const rowIndex = (positionById.has(item.id) || positionById.has(item.service)) ? index : row;
       rows[rowIndex] ||= Array(maxColumns).fill('<span aria-hidden="true"></span>');
       const health=deploymentHealthStatus(item);
-      const calls=deploymentConnections(items).filter(([a,b]) => a===item.id || b===item.id)
+      const calls=connections.filter(([a,b]) => a===item.id || b===item.id)
         .map(([a,b]) => deploymentCallLevel(deploymentCallFor(items,a,b)));
       const callLevel=calls.includes('error') ? 'error' : calls.includes('warning') ? 'warning' : '';
       rows[rowIndex][column] =
-      '<article class="deployment-card" data-col="' + column + '" data-card="' + esc(item.id) + '" data-muted="' + !deploymentRelated(item,items) +
+      '<article class="deployment-card" data-col="' + column + '" data-card="' + esc(item.id) + '" data-muted="' + !deploymentRelated(item,connections) +
       '" data-selected="' + (deploymentFocus===item.id) + '" data-call-level="' + callLevel + '"><button type="button" class="deployment-card-hit" aria-label="查看 ' +
       esc(item.label) + ' 的调用关系" aria-pressed="' + (deploymentFocus===item.id) + '" data-focus="' + esc(item.id) +
       '"></button><div class="deployment-card-top"><strong>' + esc(item.label) + '</strong><span class="deployment-count" data-offline="' +
@@ -422,8 +550,7 @@ function deploymentConnections(items) {
   return [...connections.values()];
 }
 
-function deploymentLayers(items) {
-  const edges = deploymentConnections(items);
+function deploymentLayers(items, edges) {
   const outgoing = new Map();
   for (const [from,to] of edges) {
     if (!outgoing.has(from)) outgoing.set(from, new Set());
@@ -461,9 +588,9 @@ function deploymentLayers(items) {
   return layers;
 }
 
-function deploymentRelated(item,items) {
+function deploymentRelated(item,connections) {
   return !deploymentFocus || item.id === deploymentFocus ||
-    deploymentConnections(items).some(([a,b]) => a===deploymentFocus && b===item.id || b===deploymentFocus && a===item.id);
+    connections.some(([a,b]) => a===deploymentFocus && b===item.id || b===deploymentFocus && a===item.id);
 }
 
 function deploymentCallerChecks(container, own, selected) {

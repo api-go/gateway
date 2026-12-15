@@ -1,5 +1,7 @@
 # Gateway
 
+可见的服务页通过 SSE 订阅调用拓扑，连接不可用时每 5 秒查询一次。服务角标可展开查看应用告警和失败调用，并跳转到对应详情。
+
 服务发现依赖使用 Discover v1.5.27 与 Service v1.5.62。
 
 [English](README.en.md)

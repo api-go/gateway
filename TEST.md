@@ -1,5 +1,10 @@
 # Gateway 验证报告
 
+## v1.5.37 发布验证（2026-12-15）
+
+- 使用已发布 Log v1.5.23，通过全量常规测试、基准测试及前端 JavaScript 语法检查。API 以 `GOWORK=off go doc -all ./core` 和源码核对。
+- Apple M3 Max 上 `BenchmarkACLScope/directory-16` 为 10.95 ns/op、16 B/op、1 alloc/op。集群可靠性场景需要外部配置。
+
 ## v1.5.36 发布验证（2026-12-15）
 
 - 使用已发布依赖，通过 `GOWORK=off go test -v ./...` 和 `GOWORK=off go test -bench=. ./...`。使用 `GOWORK=off go doc -all` 与源码核对 API。

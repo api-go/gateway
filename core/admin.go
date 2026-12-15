@@ -243,7 +243,7 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 	case "/api/operational-status":
 		m.handleOperationalStatus(writer, request)
 		return
-	case "/api/log-collector", "/api/log-collector/events", "/api/log-collector/topology", "/api/log-collector/rebuild", "/api/log-collector/recent", "/api/log-collector/tail", "/api/log-collector/refresh":
+	case "/api/log-collector", "/api/log-collector/events", "/api/log-collector/topology", "/api/log-collector/topology-stream", "/api/log-collector/rebuild", "/api/log-collector/recent", "/api/log-collector/tail", "/api/log-collector/refresh":
 		m.handleLogCollector(writer, request)
 		return
 	case "/api/deployment/resources":
