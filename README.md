@@ -1,5 +1,7 @@
 # Gateway
 
+服务发现依赖使用 Discover v1.5.27 与 Service v1.5.62。
+
 [English](README.en.md)
 
 基于 `github.com/api-go/service` 的动态网关。v1.5.35 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.61、Discover v1.5.26 和 Log v1.5.22。

@@ -1,5 +1,7 @@
 # Gateway v1.5.35
 
+Service discovery uses Discover v1.5.27 and Service v1.5.62.
+
 [中文文档](README.md)
 
 Dynamic HTTP gateway built on `github.com/api-go/service`, with Host drafts, publication and rollback, adaptive HTTPS, quotas, service discovery, monitoring and signed robot alerts.

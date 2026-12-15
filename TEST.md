@@ -1,5 +1,10 @@
 # Gateway 验证报告
 
+## v1.5.36 发布验证（2026-12-15）
+
+- 使用已发布依赖，通过 `GOWORK=off go test -v ./...` 和 `GOWORK=off go test -bench=. ./...`。使用 `GOWORK=off go doc -all` 与源码核对 API。
+- Apple M3 Max 基准结果示例：`BenchmarkACLScope/directory-16 94442016 12.19 ns/op 16 B/op 1 allocs/op`。
+
 ## 容器部署开发验证（2026-12-11）
 
 - `TestDeploymentDeltaReconstructsCompleteVersion` 覆盖管理端鉴权、分片接收、差异合并，以及从新版本移除已删除的基线文件。删除基线后重新读取新版更改文件和继承文件。
