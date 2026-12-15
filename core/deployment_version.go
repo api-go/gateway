@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/api-go/cast"
 	"github.com/api-go/file"
@@ -110,24 +111,42 @@ func (m *Manager) assembleDeploymentVersion(v deploymentVersion) error {
 	for _, entry := range v.Files {
 		fromArchive := entries[entry.Path]
 		var source io.ReadCloser
+		var modified time.Time
 		if fromArchive != nil {
+			modified = fromArchive.Modified
 			source, err = fromArchive.Open()
 			delete(entries, entry.Path)
 		} else if v.Base != "" {
-			source, err = file.Open(filepath.Join(m.deploymentVersionDir(v.App, v.Base), filepath.FromSlash(entry.Path)))
+			baseFile, openErr := file.Open(filepath.Join(m.deploymentVersionDir(v.App, v.Base), filepath.FromSlash(entry.Path)))
+			if openErr != nil {
+				return openErr
+			}
+			info, statErr := baseFile.Stat()
+			if statErr != nil {
+				_ = baseFile.Close()
+				return statErr
+			}
+			modified = info.ModTime()
+			source = baseFile
 		} else {
 			return errors.New("deployment file is missing")
 		}
 		if err != nil {
 			return err
 		}
-		err = writeDeploymentFile(filepath.Join(tree, filepath.FromSlash(entry.Path)), source, entry)
+		path := filepath.Join(tree, filepath.FromSlash(entry.Path))
+		err = writeDeploymentFile(path, source, entry)
 		closeErr := source.Close()
 		if err != nil {
 			return err
 		}
 		if closeErr != nil {
 			return closeErr
+		}
+		if !modified.IsZero() {
+			if err := os.Chtimes(path, modified, modified); err != nil {
+				return err
+			}
 		}
 	}
 	if len(entries) != 0 {

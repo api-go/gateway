@@ -448,7 +448,7 @@ func (m *Manager) deploymentBundle(app deploymentApp, output io.Writer) error {
 			if !info.Mode().IsRegular() {
 				return errors.New("deployment bundle requires regular files")
 			}
-			if err := archive.WriteHeader(&tar.Header{Name: "app/" + name, Size: info.Size(), Mode: int64(info.Mode().Perm())}); err != nil {
+			if err := archive.WriteHeader(&tar.Header{Name: "app/" + name, Size: info.Size(), Mode: int64(info.Mode().Perm()), ModTime: info.ModTime()}); err != nil {
 				return err
 			}
 			_, err = io.Copy(archive, f)

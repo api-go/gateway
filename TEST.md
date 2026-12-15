@@ -1,5 +1,11 @@
 # Gateway 验证报告
 
+## v1.5.38 发布验证（2026-12-16）
+
+- 增量制品测试验证更新文件使用 ZIP 时间，沿用文件保留基线时间。
+- 使用正式依赖通过常规测试和基准测试。使用 `GOWORK=off go doc -all ./core` 核对 API。
+- Apple M3 Max 上 `BenchmarkACLScope/directory-16` 为 10.92 ns/op、16 B/op、1 alloc/op。
+
 ## v1.5.37 发布验证（2026-12-15）
 
 - 使用已发布 Log v1.5.23，通过全量常规测试、基准测试及前端 JavaScript 语法检查。API 以 `GOWORK=off go doc -all ./core` 和源码核对。

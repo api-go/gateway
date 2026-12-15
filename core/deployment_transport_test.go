@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/api-go/cast"
 	"github.com/api-go/file"
@@ -62,12 +64,17 @@ func TestDeploymentDeltaReconstructsCompleteVersion(t *testing.T) {
 	manifestFile := func(name, content string) map[string]any {
 		return map[string]any{"path": name, "digest": digest([]byte(content)), "size": len(content)}
 	}
+	baseTime := time.Date(2026, 12, 15, 3, 4, 5, 0, time.UTC)
 	upload := func(tag, base string, updates map[string]string, files ...map[string]any) {
 		t.Helper()
 		var data bytes.Buffer
 		archive := zip.NewWriter(&data)
 		for name, contents := range updates {
-			out, err := archive.Create(name)
+			modified := baseTime
+			if tag == "v2" {
+				modified = modified.Add(time.Hour)
+			}
+			out, err := archive.CreateHeader(&zip.FileHeader{Name: name, Modified: modified, Method: zip.Deflate})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +101,19 @@ func TestDeploymentDeltaReconstructsCompleteVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"binary": "new", "keep": "unchanged"} {
-		content, err := file.Read(filepath.Join(root, "v2", name))
+		path := filepath.Join(root, "v2", name)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		modified := baseTime
+		if name == "binary" {
+			modified = modified.Add(time.Hour)
+		}
+		if !info.ModTime().Equal(modified) {
+			t.Fatalf("%s: modification time %v, want %v", name, info.ModTime(), modified)
+		}
+		content, err := file.Read(path)
 		if err != nil || content != want {
 			t.Fatalf("%s: got %q (%v), want %q", name, content, err, want)
 		}

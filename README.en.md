@@ -1,5 +1,7 @@
 # Gateway v1.5.35
 
+Rolling releases preserve artifact file modification times. Files inherited by a delta retain their base version timestamps.
+
 The visible Services page subscribes to call topology over SSE and falls back to HTTP every five seconds when disconnected. The Services badge opens application alerts and failed call details.
 
 Service discovery uses Discover v1.5.27 and Service v1.5.62.
