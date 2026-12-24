@@ -127,6 +127,12 @@ func callWebhook(ctx context.Context, rawURL string, payload map[string]any, hea
 
 // SendAlert sends one administrator-configured channel, including provider-level acknowledgement checks.
 func (m *Manager) SendAlert(ctx context.Context, channel AlertChannel, event AlertEvent) error {
+	if event.Resource {
+		event.Domain = strings.TrimSpace(event.Domain)
+		if event.Domain == "" {
+			event.Domain = event.HostID
+		}
+	}
 	if !channel.Enabled {
 		return fmt.Errorf("报警通道已停用")
 	}
@@ -191,7 +197,11 @@ func (m *Manager) SendAlert(ctx context.Context, channel AlertChannel, event Ale
 		}
 		text = fmt.Sprintf("Gateway %s%s\n%s\n%s", label, event.State, event.Domain, event.Reason)
 	} else if event.Resource {
-		text = fmt.Sprintf("Gateway 节点资源%s\n节点：%s\n%s", event.State, event.Domain, event.Reason)
+		node := event.Domain
+		if event.HostID != "" && event.HostID != node {
+			node += "\nHostname：" + event.HostID
+		}
+		text = fmt.Sprintf("Gateway 节点资源%s\n节点：%s\n%s", event.State, node, event.Reason)
 	}
 	zone := channel.Timezone
 	if zone == "" {

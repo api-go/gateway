@@ -280,7 +280,7 @@ func (m *Manager) runDeploymentResources(ctx context.Context) error {
 			continue
 		}
 		current := deploymentResourceSamples(raw, prior, time.Now())
-		m.evaluateDeploymentResources(ctx, id, current.Metrics, prior.Metrics, rules, channel)
+		m.evaluateDeploymentResources(ctx, id, node.Name, current.Metrics, prior.Metrics, rules, channel)
 		if err := m.saveDeploymentResources(id, current); err != nil {
 			return err
 		}
@@ -290,7 +290,7 @@ func (m *Manager) runDeploymentResources(ctx context.Context) error {
 	}
 	return historyErr
 }
-func (m *Manager) evaluateDeploymentResources(ctx context.Context, id string, points, previous []deploymentResourcePoint, rules map[string]deploymentResourceThreshold, channel AlertChannel) {
+func (m *Manager) evaluateDeploymentResources(ctx context.Context, id, name string, points, previous []deploymentResourcePoint, rules map[string]deploymentResourceThreshold, channel AlertChannel) {
 	byName := map[string]deploymentResourcePoint{}
 	for _, point := range previous {
 		byName[point.Metric+"\n"+point.Detail] = point
@@ -327,7 +327,7 @@ func (m *Manager) evaluateDeploymentResources(ctx context.Context, id string, po
 			severity = "恢复"
 		}
 		reason := fmt.Sprintf("%s %s %.1f%%（预警 %.0f%% / 报警 %.0f%%）", point.Metric, point.Detail, point.Percent, rule.Warning, rule.Critical)
-		if err := m.SendAlert(ctx, channel, AlertEvent{Resource: true, HostID: id, Domain: id, State: severity, Reason: reason, Time: time.Now()}); err == nil {
+		if err := m.SendAlert(ctx, channel, AlertEvent{Resource: true, HostID: id, Domain: name, State: severity, Reason: reason, Time: time.Now()}); err == nil {
 			point.Notified = point.Level
 		}
 	}

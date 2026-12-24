@@ -317,7 +317,12 @@ async function showDockerNodes(){
     const button=document.createElement('button');
     button.className='list-group-item list-group-item-action text-truncate flex-shrink-0';
     button.dataset.nodeDetail=node.id;
-    button.textContent=node.name||node.id;
+    button.classList.add('d-flex','align-items-center');
+    const label=document.createElement('span');
+    label.className='text-truncate flex-grow-1 text-start';
+    label.textContent=node.name||node.id;
+    button.append(label);
+    button.insertAdjacentHTML('beforeend',alertBadge('nodes',node.id));
     button.title=node.address;
     button.onclick=()=>run(()=>selectDockerNode(node.id));
     return button;
@@ -464,7 +469,7 @@ function renderDeploymentView() {
       '<article class="deployment-card" data-col="' + column + '" data-card="' + esc(item.id) + '" data-muted="' + !deploymentRelated(item,connections) +
       '" data-selected="' + (deploymentFocus===item.id) + '" data-call-level="' + callLevel + '"><button type="button" class="deployment-card-hit" aria-label="查看 ' +
       esc(item.label) + ' 的调用关系" aria-pressed="' + (deploymentFocus===item.id) + '" data-focus="' + esc(item.id) +
-      '"></button><div class="deployment-card-top"><strong>' + esc(item.label) + '</strong><span class="deployment-count" data-offline="' +
+      '"></button><div class="deployment-card-top"><strong>' + esc(item.label) + '</strong>' + alertBadge('deployment',item.id) + '<span class="deployment-count" data-offline="' +
       !item.count + '" data-health="' + (health?.level || '') + '" title="' +
       (health ? '探测通过 '+health.healthy+'/'+health.expected : '在线实例') + '">' + (health?.healthy ?? item.count) + '</span></div><div class="deployment-card-foot">' +
       deploymentDots(item) + '<button class="deployment-card-action' + (item.app?' primary':'') +
@@ -482,7 +487,7 @@ function renderDeploymentView() {
     requestAnimationFrame(() => drawDeploymentEdges(items));
   } else {
     $('deploymentApps').innerHTML = items.map(item =>
-      '<tr><td>' + esc(item.label) + '</td><td>' + item.count + '</td><td>' + deploymentDots(item) +
+      '<tr><td>' + esc(item.label) + alertBadge('deployment',item.id) + '</td><td>' + item.count + '</td><td>' + deploymentDots(item) +
       '</td><td>' + esc(deploymentStatus(item)) + '</td><td><button class="' + (item.app ? 'primary' : '') + '" type="button" data-item="' +
       esc(item.id) + '">' + (item.app || item.system ? '编辑' : '查看') + '</button></td></tr>').join('');
   }

@@ -41,7 +41,7 @@ function buildGatewayNav(){
   State.gatewayNav=[
     ...Object.entries(gatewayIcons).map(([name,icon])=>{
       const [zh,,,en]=gatewayTitles[name];
-      return {type:'button',name,icon,label:english?en||zh:zh};
+      return {type:'button',name,icon,alertCount:0,label:english?en||zh:zh};
     }),
     {type:'fill'},
     {type:'dropdown',icon:'sliders2',caret:false,keepVisible:true,name:tr('显示设置','Display settings'),items:[
@@ -56,14 +56,16 @@ function buildGatewayNav(){
   refreshNavAlerts();
 }
 function refreshNavAlerts(){
-  for(const item of State.gatewayNav||[]){
-    if(item.type!=='button')continue;
+  let changed=false;
+  const list=(State.gatewayNav||[]).map(item=>{
+    if(item.type!=='button')return item;
     const badge=document.querySelector('[data-nav-alert="'+item.name+'"]');
     const count=badge&&!badge.hidden?Number(badge.textContent.split(" ").pop())||0:0;
-    const [zh,,,en]=gatewayTitles[item.name];
-    item.label=(document.documentElement.lang==='en'?en||zh:zh)+(count?' · '+count:'');
-    item.class=count?'text-danger':'';
-  }
+    if(item.alertCount===count)return item;
+    changed=true;
+    return {...item,alertCount:count};
+  });
+  if(changed)State.gatewayNav=list;
 }
 topNavigation.addEventListener('nav',({detail})=>{
   if(detail.name==='logout')$('logout').click();
@@ -81,7 +83,12 @@ function renderLogApps(){
     if(![option.text,option.value].join(' ').toLowerCase().includes(query))continue;
     const button=document.createElement('button');
     button.className='list-group-item list-group-item-action text-truncate';
-    button.textContent=option.text;
+    button.classList.add('d-flex','align-items-center');
+    const label=document.createElement('span');
+    label.className='text-truncate flex-grow-1 text-start';
+    label.textContent=option.text;
+    button.append(label);
+    button.insertAdjacentHTML('beforeend',alertBadge('logs',option.value));
     button.title=option.value;
     button.disabled=select.disabled;
     if(option.selected){

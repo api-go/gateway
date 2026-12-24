@@ -1,5 +1,11 @@
 # Gateway 验证报告
 
+## 未发布变更验证
+
+- TestResourceAlertNodeName 覆盖预警、报警、恢复、名称为空和名称与 hostname 相同的通知。
+- TestNodeAlertCounts 覆盖多指标告警、候选状态、节点改名及恢复。
+- tests/rule-editor-browser.cjs 检查节点列表和顶部导航的告警数字、手机布局及恢复清除。
+
 ## v1.5.39 发布验证（2026-12-24）
 
 - 在 GOWORK=off 且无 replace 的环境下，go test -v ./...、go test -bench=. ./...、go vet ./... 通过。默认跳过的集群可靠性场景未计入。BenchmarkACLScope/directory-16 为 10.74 ns/op，16 B/op，1 alloc/op。

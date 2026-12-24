@@ -265,3 +265,9 @@ In Application Logs settings, select a registered Docker node to run one collect
 Redeploy applications built with a compatible api-go/service version to inject the collector URL, write token, and application ID. The log page shows the latest 50 records with search and warning/error filters. Configure application log alerts in Services and select a channel from Monitoring. By default, three consecutive one-minute error windows trigger an alert and two healthy windows resolve it.
 
 Use `gateway import-topology --config=FILE < topology.json` to import display-only relations into the shared Gateway state.
+
+### Unreleased changes
+
+Resource warnings, critical alerts and recoveries use the configured node name. If it differs from the original hostname, both appear. Custom channels receive the display name in event.domain and the unchanged node ID in event.hostID. Renaming preserves registration, discovery, deduplication and metric history.
+
+Red badges show active alerts in lists and navigation. Each confirmed node metric counts once until recovery. Counts refresh with operational status. Monitoring and the affected module can both show the same event.

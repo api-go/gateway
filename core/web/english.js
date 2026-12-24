@@ -1,5 +1,7 @@
 'use strict';
 const gatewayMessages={
+  "实例健康检查异常":"Instance health check failed",
+  "应用日志错误达到告警阈值":"Application log error threshold reached",
   "Gateway · 管理": "Gateway · Admin",
   "管理入口": "Administration",
   "连接你的服务": "Connect your services",

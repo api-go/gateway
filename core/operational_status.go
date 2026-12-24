@@ -157,17 +157,34 @@ func (m *Manager) handleOperationalStatus(w http.ResponseWriter, r *http.Request
 	}
 	settings, _, _ := m.loadLogCollector()
 	runtime := m.logCollectorRuntime(r.Context(), state, settings)
-	alerts := map[string]int{"hosts": 0, "deployment": 0, "monitor": 0, "logs": 0, "certificates": 0}
+	counts := map[string]map[string]int{
+		"nodes": {}, "hosts": {}, "certificates": {}, "logs": {}, "deployment": {}, "instances": {},
+	}
+	alerts := map[string]int{"nodes": 0, "hosts": 0, "deployment": 0, "monitor": 0, "logs": 0, "certificates": 0}
+	for id := range state.Nodes {
+		snapshot, err := m.readDeploymentResources(id)
+		if err != nil {
+			continue
+		}
+		for _, point := range snapshot.Metrics {
+			if point.Level != "" {
+				counts["nodes"][id]++
+				alerts["nodes"]++
+			}
+		}
+	}
 	hosts, _ := m.monitorStatuses(nil)
-	for _, status := range hosts {
-		if status.Monitoring && status.Last != nil && !status.Last.OK {
+	for id, status := range hosts {
+		if !status.ConfigurationOK || (status.Monitoring && !status.Stale && status.Last != nil && !status.Last.OK) {
+			counts["hosts"][id] = 1
 			alerts["hosts"]++
 		}
 	}
 	now := time.Now()
 	for _, cert := range m.monitoredCertificates() {
 		level := certificateUrgency(cert.Info.Expires, now)
-		if level == "critical" || level == "expired" {
+		if level != "" {
+			counts["certificates"][cert.ID] = 1
 			alerts["certificates"]++
 		}
 	}
@@ -175,25 +192,61 @@ func (m *Manager) handleOperationalStatus(w http.ResponseWriter, r *http.Request
 	for id, app := range state.Apps {
 		logAlert := m.applicationLogAlertActive(id, app)
 		if logAlert {
+			counts["logs"][id] = 1
 			alerts["logs"]++
-		}
-		if logAlert {
 			deploymentAlerts[id] = append(deploymentAlerts[id], "应用日志错误达到告警阈值")
 		}
 		if reason := state.Releases[id].Error; reason != "" {
 			deploymentAlerts[id] = append(deploymentAlerts[id], reason)
 		}
-		if len(deploymentAlerts[id]) > 0 {
-			alerts["deployment"]++
+		if n := len(deploymentAlerts[id]); n > 0 {
+			counts["deployment"][id] = n
+			alerts["deployment"] += n
 		}
 	}
 	collectorUnavailable := runtime.State == "unavailable"
 	if collectorUnavailable {
+		counts["deployment"]["log-collector"]++
 		alerts["logs"]++
 		alerts["deployment"]++
 	}
-	alerts["monitor"] = alerts["hosts"] + alerts["certificates"] + alerts["logs"]
-	writeJSON(w, 200, map[string]any{"nodes": len(state.Nodes), "applications": len(runtime.Apps), "alerts": alerts, "deploymentAlerts": deploymentAlerts, "collectorUnavailable": collectorUnavailable})
+	alerts["monitor"] = alerts["hosts"] + alerts["certificates"] + alerts["logs"] + alerts["nodes"]
+	if snapshot := m.readDeploymentInstanceSnapshot(); snapshot != nil && time.Since(snapshot.At) <= 2*time.Minute {
+		addFailures := func(id string, health deploymentInstanceHealth) {
+			failed := max(health.Expected, len(health.Checks))
+			for _, check := range health.Checks {
+				if check.OK {
+					failed--
+				}
+			}
+			if failed > 0 {
+				counts["instances"][id] = failed
+				alerts["monitor"] += failed
+			}
+		}
+		for id, health := range snapshot.Apps {
+			if app, ok := state.Apps[id]; ok && app.Revision == health.Revision {
+				addFailures(id, health)
+				if failed := counts["instances"][id]; failed > 0 {
+					counts["deployment"][id] += failed
+					alerts["deployment"] += failed
+					deploymentAlerts[id] = append(deploymentAlerts[id], "实例健康检查异常")
+				}
+			}
+		}
+		if snapshot.Collector != nil {
+			name := "log-collector"
+			if _, exists := snapshot.Apps[name]; exists {
+				name += " (internal)"
+			}
+			if collectorUnavailable {
+				counts["instances"][name] = 1
+			} else {
+				addFailures(name, *snapshot.Collector)
+			}
+		}
+	}
+	writeJSON(w, 200, map[string]any{"nodes": len(state.Nodes), "applications": len(runtime.Apps), "alerts": alerts, "alertCounts": counts, "deploymentAlerts": deploymentAlerts, "collectorUnavailable": collectorUnavailable})
 }
 
 func (m *Manager) monitoredCertificates() []CertificateRecord {

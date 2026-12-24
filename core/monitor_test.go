@@ -103,6 +103,36 @@ func TestMonitorSignedRobotAcknowledgements(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceAlertNodeName(t *testing.T) {
+	m, _, config := manager(t)
+	body := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body <- string(raw)
+		w.Write([]byte(`{"errcode":0}`))
+	}))
+	defer server.Close()
+	public := saveAlert(t, m, "wecom", server.URL, "", "", false)
+	channel := storedAlert(t, config, public.ID)
+	for _, tc := range []struct{ state, name, want string }{
+		{"预警", "开发一号", "开发一号\nHostname：cloud-01"},
+		{"报警", "开发二号", "开发二号\nHostname：cloud-01"},
+		{"恢复", "开发二号", "开发二号\nHostname：cloud-01"},
+		{"报警", " ", "cloud-01"},
+		{"恢复", "cloud-01", "cloud-01"},
+	} {
+		event := gateway.AlertEvent{Resource: true, HostID: "cloud-01", Domain: tc.name, State: tc.state, Reason: "CPU"}
+		if err := m.SendAlert(context.Background(), channel, event); err != nil {
+			t.Fatal(err)
+		}
+		want := "节点资源" + tc.state + "\\n节点：" + strings.ReplaceAll(tc.want, "\n", "\\n") + "\\nCPU"
+		if got := <-body; !strings.Contains(got, want) {
+			t.Errorf("want %q in %s", want, got)
+		}
+	}
+}
+
 func TestMonitorHistoryTransitionsAndProtectedHeaders(t *testing.T) {
 	m, _, config := manager(t)
 	var healthy atomic.Bool
@@ -553,4 +583,34 @@ func TestMonitorGatewayAppSchedulesAndStops(t *testing.T) {
 	if err != nil || len(history) != 1 || !history[0].OK {
 		t.Fatal("scheduled history", history, err)
 	}
+}
+
+func TestNodeAlertCounts(t *testing.T) {
+	m, _, config := manager(t)
+	h := m.AdminHandler()
+	cookie, csrf := login(t, h, "admin", "gateway-test-password")
+	write := func(name, data string) {
+		t.Helper()
+		if err := file.Write(filepath.Join(config.DataDir, "deployment", name+".json"), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config", `{"nodes":{"cloud":{"id":"cloud","name":"Dev"}}}`)
+	check := func(want int) {
+		t.Helper()
+		res := adminRequest(t, h, "/api/operational-status", nil, cookie, csrf)
+		status, err := cast.FromJSON[struct {
+			Alerts      map[string]int
+			AlertCounts map[string]map[string]int
+		}](res.Body.Bytes())
+		if err != nil || status.Alerts["nodes"] != want || status.AlertCounts["nodes"]["cloud"] != want {
+			t.Fatalf("want %d alerts, got %s", want, res.Body.String())
+		}
+	}
+	write("resource-cloud", `{"metrics":[{"level":"预警"},{"level":"报警"},{"candidate":"预警"}]}`)
+	check(2)
+	write("config", `{"nodes":{"cloud":{"id":"cloud","name":"Dev renamed"}}}`)
+	check(2)
+	write("resource-cloud", `{"metrics":[{"level":""}]}`)
+	check(0)
 }

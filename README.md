@@ -533,3 +533,9 @@ Gateway 默认注入 api-go/log 的文件配置，路径为 `/logs/service.log`�
 应用下一次部署时，Gateway 自动注入 `LOG_COLLECTOR_URL`、`LOG_COLLECTOR_TOKEN` 和 `LOG_COLLECTOR_APP`。使用支持后台采集的 service 构建应用，即可续传压缩日志。应用日志默认显示最近 50 条，支持关键词和警告／错误筛选。服务的日志报警默认每 60 秒评价一次，连续三次有错误触发，连续两次无错误恢复，警告仅供查看。通知复用监控中配置的通道。
 
 使用 `gateway import-topology --config=FILE < topology.json` 可从外部资料导入展示关系。导入保留已有关系和授权，由共享部署状态提供拓扑数据。
+
+### 未发布变更
+
+节点资源预警、报警和恢复通知优先显示节点名称，名称与原始 hostname 不同时另列 hostname。自定义通道通过 event.domain 读取显示名称，event.hostID 仍为原节点 ID。改名不改变注册、发现、告警去重或指标历史。
+
+管理台列表和顶部导航以红色数字显示当前告警。节点按已确认的异常指标计数，候选状态不计入，恢复后在下一次状态刷新时清除。各模块独立汇总，同一事件可能同时出现在监控及所属模块。

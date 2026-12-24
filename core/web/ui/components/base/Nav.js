@@ -175,7 +175,7 @@ globalThis.Component.register('Nav', container => {
 			</template>
 			<template $if="item.type==='button'">
 								<button type="button" $disabled="item.disabled" $title="item.label||item.name" $aria-current="this.state.value===item.name?'page':'false'" $aria-label="item.label || item.name" $class="nav-link \${this.state.value===item.name?'active':''} \${this.vertical ? 'w-100 text-start' : ''} \${item.class || ''}" $onclick="this.click(item)">
-						<i aria-hidden="true" $if="item.icon" $class="bi bi-\${item.icon}"></i><span $if="item.label" $class="\${this.vertical ? 'text-truncate' : ''} \${this.sm ? 'small' : ''} \${this.iconsOnSmall && !this.vertical && item.icon ? 'd-none d-md-inline' : ''}" $text="item.label"></span>
+						<i aria-hidden="true" $if="item.icon" $class="bi bi-\${item.icon}"></i><span $if="item.label" $class="\${this.vertical ? 'text-truncate' : ''} \${this.sm ? 'small' : ''} \${this.iconsOnSmall && !this.vertical && item.icon ? 'd-none d-md-inline' : ''}" $text="item.label"></span><span class="badge rounded-pill text-bg-danger ms-1" $if="item.alertCount" $text="item.alertCount"></span>
 				</button>
 				</template>
 				<template $if="item.type==='dropdown'">
@@ -239,7 +239,7 @@ globalThis.Component.register('Nav', container => {
        <div class="dropdown-menu dropdown-menu-end p-2 bg-body shadow">
         <template $each="this.overflowMenu()" as="overflowEntry" key="key"><div $data-nav-menu-index="overflowEntry.index" $.hidden="!this.isOverflow(overflowEntry.index)">
          <div $if="overflowEntry.item.type==='label'" class="dropdown-header" $text="overflowEntry.item.label"></div>
-         <button $if="overflowEntry.item.type==='button'" type="button" class="dropdown-item" $class="(this.state.value===overflowEntry.item.name?'active ':'')+(overflowEntry.item.class||'')" $disabled="overflowEntry.item.disabled" $aria-label="overflowEntry.item.label||overflowEntry.item.name" $aria-current="this.state.value===overflowEntry.item.name?'page':'false'" $onclick="this.click(overflowEntry.item,false,event)"><i aria-hidden="true" $if="overflowEntry.item.icon" $class="'bi bi-'+overflowEntry.item.icon+' me-2'"></i><span $text="overflowEntry.item.label||overflowEntry.item.name"></span></button>
+         <button $if="overflowEntry.item.type==='button'" type="button" class="dropdown-item" $class="(this.state.value===overflowEntry.item.name?'active ':'')+(overflowEntry.item.class||'')" $disabled="overflowEntry.item.disabled" $aria-label="overflowEntry.item.label||overflowEntry.item.name" $aria-current="this.state.value===overflowEntry.item.name?'page':'false'" $onclick="this.click(overflowEntry.item,false,event)"><i aria-hidden="true" $if="overflowEntry.item.icon" $class="'bi bi-'+overflowEntry.item.icon+' me-2'"></i><span $text="overflowEntry.item.label||overflowEntry.item.name"></span><span class="badge rounded-pill text-bg-danger ms-1" $if="overflowEntry.item.alertCount" $text="overflowEntry.item.alertCount"></span></button>
          <template $each="[overflowEntry.item]" as="subitem">${navSettingSwitch}${navOptionGroup}</template>
         </div></template>
        </div>

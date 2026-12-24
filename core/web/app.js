@@ -9,11 +9,33 @@ function toast(message){$('toast').textContent=message;$('toast').classList.remo
 function showLogin(){clearKeySecret();document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());$('app').classList.add('hidden');$('login').classList.remove('hidden');session=null;syncDeploymentTopologyStream()}
 async function enter(){session=await api('session');$('login').classList.add('hidden');$('app').classList.remove('hidden');$('account').textContent='管理员';await restorePage()}
 async function refreshHosts(){[hosts,nodes,monitorStatuses]=await Promise.all([api('hosts'),api('nodes'),api('monitor-status')]);updateMonitorCount(monitorStatuses);renderHosts()}
+let alertCounts={};
+function alertCount(group,id){
+ const value=alertCounts[group]?.[id];
+ let count=Number.isInteger(value)?value:0;
+ if(group==='deployment'){
+  const service=deploymentItems.find(item=>item.id===id)?.service;
+  count+=deploymentCalls.edges.filter(edge=>(edge.to===id||edge.to===service)&&deploymentCallLevel(edge)==='error').length;
+ }
+ return count;
+}
+function alertBadge(group,id){
+ const count=alertCount(group,id);
+ return '<span class="badge rounded-pill text-bg-danger ms-1 flex-shrink-0" data-alert-group="'+group+'" data-alert-id="'+esc(id)+'"'+(count?'':' hidden')+'>'+(count||'')+'</span>';
+}
+function refreshListAlerts(){
+ for(const badge of document.querySelectorAll('[data-alert-group]')){
+  const count=alertCount(badge.dataset.alertGroup,badge.dataset.alertId);
+  badge.hidden=!count;
+  if(badge.textContent!==String(count||''))badge.textContent=count||'';
+ }
+}
 let deploymentOperationalAlerts = 0;
 let deploymentAlertDetails = {};
 let deploymentCollectorUnavailable = false;
 function updateDeploymentAlertBadge() {
  const badge=document.querySelector('[data-nav-alert="deployment"]');
+ refreshListAlerts();
  const redEdges=deploymentCalls.edges.filter(edge=>deploymentCallLevel(edge)==='error').length;
  const count=deploymentOperationalAlerts+redEdges;
  badge.hidden=!count;
@@ -25,6 +47,7 @@ async function updateOperationalStatus() {
  const status=await api('operational-status');
  $('managedNodeCount').textContent=status.nodes;
  $('collectedAppCount').textContent=status.applications;
+ alertCounts=status.alertCounts||{};
  deploymentOperationalAlerts=status.alerts?.deployment || 0;
  deploymentAlertDetails=status.deploymentAlerts || {};
  deploymentCollectorUnavailable=Boolean(status.collectorUnavailable);
@@ -70,7 +93,7 @@ function drawHosts(filtered){
     button.dataset.edit=host.id;
     button.title=record.draft.domains.join(', ');
     button.innerHTML='<span class="flex-fill text-start text-truncate">'+esc(record.draft.domains[0]||host.id)+'</span>'+
-      (failed?'<i class="bi bi-exclamation-triangle-fill text-warning" title="检查异常" aria-label="检查异常"></i>':'')+
+      alertBadge('hosts',host.id)+(failed&&!alertCount('hosts',host.id)?'<i class="bi bi-exclamation-triangle-fill text-warning" title="检查异常" aria-label="检查异常"></i>':'')+
       '<small class="text-nowrap">'+status+'</small>';
     button.onclick=()=>run(()=>chooseHost(record));
     return button;
@@ -246,7 +269,7 @@ function certificateExpiryBadge(info) {
  if(days<=30)return '<span class="badge warn">即将到期</span>';
  return esc({valid:'有效',expired:'已过期',pending:'等待签发','not yet valid':'尚未生效'}[info.state]||info.state);
 }
-async function showCertificates(){const [entries,acme,settings]=await Promise.all([api('certificates'),api('acme'),api('settings')]);$('certificateDeployment').classList.toggle('hidden',!settings.cluster);$('certificateDeployment').textContent='证书存储加密由 Gateway 自动管理，无需配置额外密钥。Redis 模式自动共享，各节点使用同一份密钥。';library=entries;$('certificateCount').textContent=entries.length;acmeRevision=acme.revision;$('acmeEmail').value=acme.settings.email||'';$('acmeDirectory').value=acme.settings.directory||'';$('acmeTerms').checked=!!acme.settings.acceptTerms;$('certificateRows').innerHTML=entries.map(entry=>`<tr><td><strong>${esc(entry.domains.join(', ')||entry.id)}</strong></td><td>${entry.mode==='auto'?'自动签发':'上传'}</td><td>${certificateExpiryBadge(entry.info)}</td><td>${entry.info.expires?esc(new Date(entry.info.expires).toLocaleString()):'—'}</td><td><button type="button" data-edit-certificate="${esc(entry.id)}">替换 / 编辑</button>${entry.mode==='auto'?`<button type="button" data-issue-certificate="${esc(entry.id)}">申请</button>`:''}<button type="button" data-delete-certificate="${esc(entry.id)}" class="danger">删除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">尚无证书。没有证书的 Host 自动使用 HTTP。</td></tr>';$('certificateRows').querySelectorAll('[data-edit-certificate]').forEach(button=>button.onclick=()=>run(()=>navigatePage('certificates','edit',button.dataset.editCertificate)));$('certificateRows').querySelectorAll('[data-delete-certificate]').forEach(button=>button.onclick=()=>run(async()=>{const entry=library.find(item=>item.id===button.dataset.deleteCertificate);if(!await confirmAction('删除证书','使用该证书的域名将寻找其他有效证书；找不到时恢复 HTTP。','','删除'))return;await api('certificates/delete',{certificate:{id:entry.id},revision:entry.revision});resetLibrary();await showCertificates()}));$('certificateRows').querySelectorAll('[data-issue-certificate]').forEach(button=>button.onclick=()=>run(async()=>{await api('certificates/issue',{certificate:{id:button.dataset.issueCertificate}});toast('申请已开始，可在事件中查看进度；完成后刷新证书列表')}));return entries}
+async function showCertificates(){const [entries,acme,settings]=await Promise.all([api('certificates'),api('acme'),api('settings')]);$('certificateDeployment').classList.toggle('hidden',!settings.cluster);$('certificateDeployment').textContent='证书存储加密由 Gateway 自动管理，无需配置额外密钥。Redis 模式自动共享，各节点使用同一份密钥。';library=entries;$('certificateCount').textContent=entries.length;acmeRevision=acme.revision;$('acmeEmail').value=acme.settings.email||'';$('acmeDirectory').value=acme.settings.directory||'';$('acmeTerms').checked=!!acme.settings.acceptTerms;$('certificateRows').innerHTML=entries.map(entry=>`<tr><td><strong>${esc(entry.domains.join(', ')||entry.id)}</strong>${alertBadge('certificates',entry.id)}</td><td>${entry.mode==='auto'?'自动签发':'上传'}</td><td>${certificateExpiryBadge(entry.info)}</td><td>${entry.info.expires?esc(new Date(entry.info.expires).toLocaleString()):'—'}</td><td><button type="button" data-edit-certificate="${esc(entry.id)}">替换 / 编辑</button>${entry.mode==='auto'?`<button type="button" data-issue-certificate="${esc(entry.id)}">申请</button>`:''}<button type="button" data-delete-certificate="${esc(entry.id)}" class="danger">删除</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">尚无证书。没有证书的 Host 自动使用 HTTP。</td></tr>';$('certificateRows').querySelectorAll('[data-edit-certificate]').forEach(button=>button.onclick=()=>run(()=>navigatePage('certificates','edit',button.dataset.editCertificate)));$('certificateRows').querySelectorAll('[data-delete-certificate]').forEach(button=>button.onclick=()=>run(async()=>{const entry=library.find(item=>item.id===button.dataset.deleteCertificate);if(!await confirmAction('删除证书','使用该证书的域名将寻找其他有效证书；找不到时恢复 HTTP。','','删除'))return;await api('certificates/delete',{certificate:{id:entry.id},revision:entry.revision});resetLibrary();await showCertificates()}));$('certificateRows').querySelectorAll('[data-issue-certificate]').forEach(button=>button.onclick=()=>run(async()=>{await api('certificates/issue',{certificate:{id:button.dataset.issueCertificate}});toast('申请已开始，可在事件中查看进度；完成后刷新证书列表')}));return entries}
 $('libraryMode').onchange=libraryMode;$('clearCertificate').onclick=()=>run(()=>navigatePage('certificates','new'));$('refreshCertificates').onclick=()=>run(showCertificates);$('manageCertificates').onclick=()=>run(async()=>{await navigatePage('certificates')});
 $('libraryForm').onsubmit=event=>{event.preventDefault();submitResource('saveLibrary','libraryError',async()=>{const entry={id:editingCertificate?.id||newID(),mode:$('libraryMode').value,domains:$('libraryDomains').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean)};let key='';if(entry.mode==='upload'){const publicFile=$('libraryCertificateFile').files[0],privateFile=$('libraryKeyFile').files[0];if(publicFile||privateFile){if(!publicFile||!privateFile)throw Error('请选择证书和私钥文件');if(publicFile.size>262144||privateFile.size>65536)throw Error('证书或私钥文件过大');entry.certificate=await publicFile.text();key=await privateFile.text();if(!entry.certificate.includes('-----BEGIN CERTIFICATE-----'))throw Error('证书栏需要证书文件（.crt / .pem），请勿上传私钥');if(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(key))throw Error('私钥栏需要私钥文件（通常为 .key），请勿上传证书 PEM')}else if(editingCertificate?.mode!=='upload')throw Error('请选择证书和私钥文件')}const saved=await api('certificates/save',{certificate:entry,key,revision:editingCertificate?.revision||0});closeResource();if(saved.mode==='auto')await api('certificates/issue',{certificate:{id:saved.id}});toast(saved.mode==='auto'?'已保存并开始申请，进度见事件':'证书已保存，匹配的 Host 自动生效')})};
 $('acmeForm').onsubmit=event=>{event.preventDefault();run(async()=>{await api('acme',{settings:{email:$('acmeEmail').value.trim(),directory:$('acmeDirectory').value.trim(),acceptTerms:$('acmeTerms').checked},revision:acmeRevision});await showCertificates();toast('自动签发设置已保存，无需重启')})};
