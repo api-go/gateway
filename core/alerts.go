@@ -143,6 +143,9 @@ func (m *Manager) SendAlert(ctx context.Context, channel AlertChannel, event Ale
 	defer secret.Close()
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	if event.Time.IsZero() {
+		event.Time = time.Now()
+	}
 	if channel.Provider == "custom" {
 		calls, successes, exceeded := 0, 0, false
 		send := func(request map[string]any) map[string]any {
@@ -190,6 +193,15 @@ func (m *Manager) SendAlert(ctx context.Context, channel AlertChannel, event Ale
 	} else if event.Resource {
 		text = fmt.Sprintf("Gateway 节点资源%s\n节点：%s\n%s", event.State, event.Domain, event.Reason)
 	}
+	zone := channel.Timezone
+	if zone == "" {
+		zone = "Asia/Shanghai"
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		loc = time.UTC
+	}
+	text += "\n时间：" + event.Time.In(loc).Format("2006-01-02 15:04:05 -07:00")
 	payload := map[string]any{"msgtype": "text", "text": map[string]any{"content": text}}
 	if channel.Provider == "feishu" {
 		payload = map[string]any{"msg_type": "text", "content": map[string]any{"text": text}}

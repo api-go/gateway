@@ -1,8 +1,6 @@
 package gateway
 
 import (
-	"context"
-	"net/http"
 	"path/filepath"
 	"time"
 
@@ -37,27 +35,14 @@ func (m *Manager) collectorHealth(node string) []deploymentMonitorPoint {
 	return value.Points
 }
 
-func (m *Manager) recordCollectorHealth(ctx context.Context, state deploymentState, value deploymentLogCollector) {
-	node, ok := state.Nodes[value.Policy.Node]
-	if !ok || value.Owner == "" {
-		return
+// Keep the lightweight newest-first summary used by the topology view.
+func (m *Manager) saveCollectorHealth(health deploymentInstanceHealth) {
+	points := make([]deploymentMonitorPoint, 0, len(health.Recent))
+	for i := len(health.Recent) - 1; i >= 0; i-- {
+		round := health.Recent[i]
+		points = append(points, deploymentMonitorPoint{Time: time.UnixMilli(round.UnixMS), OK: len(round.Checks) == 1 && round.Checks[0].OK})
 	}
-	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(probe, http.MethodGet, logCollectorURL(node)+"/healthz", nil)
-	healthy := false
-	if err == nil {
-		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		if response, err := client.Do(request); err == nil {
-			_ = response.Body.Close()
-			healthy = response.StatusCode == http.StatusOK
-		}
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	points := append([]deploymentMonitorPoint{{Time: time.Now(), OK: healthy}}, m.collectorHealth(value.Policy.Node)...)
-	data, err := cast.ToJSONBytes(collectorHealthHistory{Node: value.Policy.Node, Points: points[:min(len(points), 5)]})
+	data, err := cast.ToJSONBytes(collectorHealthHistory{Node: health.Revision, Points: points})
 	if err != nil {
 		return
 	}

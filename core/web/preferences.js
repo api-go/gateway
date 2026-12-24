@@ -36,10 +36,8 @@ function gatewayText(text) {
   return Lang[text] ?? text;
 }
 function updateGatewayHeading(name) {
-  const [title,zh,en,enTitle]=gatewayTitles[name] || gatewayTitles.hosts;
-  const english=document.documentElement.lang==='en';
-  document.getElementById('pageTitle').textContent=english ? enTitle || title : title;
-  document.getElementById('pageSubtitle').textContent=english ? en : zh;
+  const [title,,,english]=gatewayTitles[name] || gatewayTitles.hosts;
+  document.title=(document.documentElement.lang==='en'?english||title:title)+' · Gateway';
 }
 const gatewayThemeControl=document.getElementById('gatewayTheme');
 const gatewayLanguageControl=document.getElementById('gatewayLanguage');
@@ -58,16 +56,12 @@ function applyGatewayLanguage() {
   document.title=lang==='en'?'Gateway · Admin':'Gateway · 管理';
   const app=document.getElementById('app');
   updateGatewayHeading(app.dataset.page);
-  app.querySelectorAll('nav [data-page]').forEach(button=>{
-    const [zh,,,en]=gatewayTitles[button.dataset.page];
-    button.firstChild.textContent=(lang==='en'?en || zh:zh)+' ';
-  });
-  document.querySelector('.nav-label').textContent=gatewayText('工作空间');
-  const buttons={logout:'退出登录 ↗',openTrash:'回收站',import:'导入',export:'导出',newHost:'＋ 新建 Host'};
+  const buttons={logout:'退出登录 ↗',openTrash:'回收站',import:'导入',export:'导出',newHost:'新建'};
   for (const [id,label] of Object.entries(buttons)) document.getElementById(id).textContent=gatewayText(label);
   gatewayThemeControl.setAttribute('aria-label',gatewayText('主题'));
   gatewayLanguageControl.setAttribute('aria-label',gatewayText('语言'));
   ['自动主题','浅色','深色'].forEach((label,i)=>gatewayThemeControl.options[i].text=gatewayText(label));
+  applyInterfaceLanguage();
 }
 if (gatewayThemeControl && gatewayLanguageControl) {
   const savedTheme=gatewayPreference('theme');
@@ -84,6 +78,22 @@ if (gatewayThemeControl && gatewayLanguageControl) {
   gatewayLanguageControl.addEventListener('change',()=>{
     gatewayPreference('language',gatewayLanguageControl.value);
     applyGatewayLanguage();
-    if (document.getElementById('app').dataset.page==='monitor') showNodeResources();
+    if(document.getElementById('app').dataset.page==='nodes')run(showNodeResources);
   });
 }
+
+function applyDensity(){
+  for(const size of ['sm','lg'])document.body.classList.toggle('ui-'+size,LocalStorage.gatewayDensity===size);
+}
+LocalStorage.__watch('gatewayDensity',applyDensity);
+applyDensity();
+for(const control of [gatewayThemeControl,gatewayLanguageControl]){
+  LocalStorage[control.id]=control.value;
+  LocalStorage.__watch(control.id,()=>{
+    if(control.value===LocalStorage[control.id])return;
+    control.value=LocalStorage[control.id];
+    control.dispatchEvent(new Event('change'));
+    if(control===gatewayLanguageControl)buildGatewayNav();
+  });
+}
+buildGatewayNav();

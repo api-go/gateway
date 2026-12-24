@@ -1,4 +1,8 @@
-# Gateway v1.5.35
+# Gateway v1.5.39
+
+The console uses a single api-go/ui navigation bar. Host and node lists scroll independently of their details. Monitoring keeps the time header in place as rows scroll. Select the lightbulb in the toolbar for check details and the legend.
+
+When enabled, log-collector follows the service instance policy with a /healthz check every 60 seconds. Standard alert messages include the event time and UTC offset.
 
 Rolling releases preserve artifact file modification times. Files inherited by a delta retain their base version timestamps.
 

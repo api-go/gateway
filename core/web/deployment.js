@@ -265,80 +265,119 @@ async function showDeployment() {
   void refreshDeploymentCalls();
 }
 
-async function showDockerNodes() {
-  const data = await api("deployment?summary=1");
-  const nodes = data.nodes || {};
-  $('deploymentNodes').innerHTML = Object.values(nodes).map(node =>
-    '<tr><td><button type="button" class="deployment-node-name" data-node-detail="' + esc(node.id) +
-    '">' + esc(node.name || node.id) + '</button></td><td>' + esc(node.address) + '</td><td>' +
-    (node.cpu ? node.cpu + ' 核 / ' + (node.memoryKiB / 1048576).toFixed(1) + ' GiB' : '—') +
-    '</td><td><div class="deployment-node-capacity"><label>CPU % <input type="number" min="100" max="500" data-cpu value="' +
-    (node.cpuPercent || 150) + '"></label><label>内存 % <input type="number" min="100" max="200" data-memory value="' +
-    (node.memoryPercent || 100) + '"></label><button type="button" data-node-capacity="' + esc(node.id) + '">保存</button></div>' +
-    '</td><td><button data-node-check="' + esc(node.id) + '">验证</button> <span class="deployment-node-result" role="status"></span> ' +
-    '<button data-node-edit="' + esc(node.id) + '">改名</button> <button data-node-delete="' + esc(node.id) + '">删除</button></td></tr>').join('');
-  $('deploymentNodes').querySelectorAll('[data-node-capacity]').forEach(button => {
-    button.onclick = () => run(async () => {
-      const cpu = button.parentElement.querySelector('[data-cpu]');
-      const memory = button.parentElement.querySelector('[data-memory]');
-      if (!cpu.reportValidity() || !memory.reportValidity()) return;
-      await deploymentPut('nodes/capacity',{id:button.dataset.nodeCapacity,cpuPercent:Number(cpu.value),memoryPercent:Number(memory.value)});
-      await showDockerNodes();
-    });
-  });
-  $('deploymentNodes').querySelectorAll('[data-node-detail]').forEach(button => {
-    button.onclick = () => run(async () => {
-      selectedDockerNode=button.dataset.nodeDetail;
-      await showNodeResources();
-    });
-  });
-  $('deploymentNodes').querySelectorAll('[data-node-edit]').forEach(button => {
-    button.onclick = () => {
-      const node = nodes[button.dataset.nodeEdit];
-      const input = document.createElement('input');
-      input.setAttribute('aria-label', '节点名称');
-      input.value = node.name || node.id;
-      button.replaceWith(input);
-      input.focus();
-      input.select();
-      input.onkeydown = event => {
-        if (event.key === 'Escape') input.replaceWith(button);
-        if (event.key === 'Enter') run(async () => {
-          await deploymentPut('nodes/name',{id:node.id,name:input.value.trim()});
-          await showDockerNodes();
-        });
-      };
-      input.onblur = () => {if (input.isConnected) input.replaceWith(button);};
-    };
-  });
-  $('deploymentNodes').querySelectorAll('[data-node-delete]').forEach(button => {
-    button.onclick = () => run(async () => {
-      const node = nodes[button.dataset.nodeDelete];
-      if (!await confirmAction('删除节点','从 Gateway 节点列表移除该节点。','仍有应用依赖时会拒绝删除。',node.name || node.id)) return;
-      await deploymentRequest('nodes?'+new URLSearchParams({id:node.id}),'DELETE');
-      await showDockerNodes();
-    });
-  });
-  $('deploymentNodes').querySelectorAll('[data-node-check]').forEach(button => {
-    button.onclick = async () => {
-      const status = button.parentElement.querySelector('[role=status]');
-      button.disabled = true;
-      status.textContent = '验证中…';
-      status.removeAttribute('data-error');
-      try {
-        await api('deployment/nodes/check', {id: button.dataset.nodeCheck});
-        status.textContent = 'SSH 和 Docker 校验通过';
-      } catch (error) {
-        status.dataset.error = 'true';
-        status.textContent = error.message;
-      } finally {
-        button.disabled = false;
-      }
-    };
-  });
-  await showNodeResources();
+let nodeView='overview', dockerNodes={}, nodeRequest=0, nodeCheck=0;
+function displayNodeView(view){
+  nodeView=view;
+  for(const button of document.querySelectorAll('[data-node-view]')){
+    const active=button.dataset.nodeView===view;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-pressed',String(active));
+  }
+  $('nodeOverview').hidden=view!=='overview';
+  $('nodeContainers').hidden=view!=='containers';
+  $('deploymentNodes').hidden=view!=='capacity';
+  $('nodeResourceStatus').hidden=view==='capacity';
+  $('nodeScroll').scrollTop=0;
 }
-
+for(const button of document.querySelectorAll('[data-node-view]')){
+  button.onclick=()=>displayNodeView(button.dataset.nodeView);
+}
+for(const button of document.querySelectorAll('[data-node-close]')){
+  button.onclick=()=>button.closest('dialog').close();
+}
+function selectDockerNode(id){
+  const node=dockerNodes[id];
+  selectedDockerNode=id;
+  $('chooseNode').value=id;
+  ++nodeCheck;
+  $('nodeCheckResult').textContent='';
+  for(const action of ['checkNode','renameNode','deleteNode'])$(action).disabled=!node;
+  for(const button of $('nodePicker').children){
+    const active=button.dataset.nodeDetail===id;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-current',String(active));
+  }
+  for(const panel of $('deploymentNodes').children)panel.hidden=panel.dataset.node!==id;
+  $('nodeFacts').innerHTML=node?
+    '<code class="text-body">'+esc(node.address)+'</code>'+
+    (node.cpu?'<span class="text-body-secondary">'+esc(node.cpu)+' 核 · '+(node.memoryKiB/1048576).toFixed(1)+' GiB</span>':''):
+    '暂无节点，使用安装节点命令接入。';
+  displayNodeView(nodeView);
+  return showNodeResources();
+}
+$('chooseNode').onchange=()=>run(()=>selectDockerNode($('chooseNode').value));
+async function showDockerNodes(){
+  const request=++nodeRequest;
+  const data=await api('deployment?summary=1');
+  if(request!==nodeRequest)return;
+  dockerNodes=data.nodes||{};
+  const entries=Object.values(dockerNodes);
+  $('chooseNode').replaceChildren(...entries.map(node=>new Option(node.name||node.id,node.id)));
+  $('nodePicker').replaceChildren(...entries.map(node=>{
+    const button=document.createElement('button');
+    button.className='list-group-item list-group-item-action text-truncate flex-shrink-0';
+    button.dataset.nodeDetail=node.id;
+    button.textContent=node.name||node.id;
+    button.title=node.address;
+    button.onclick=()=>run(()=>selectDockerNode(node.id));
+    return button;
+  }));
+  $('deploymentNodes').replaceChildren(...entries.map(node=>{
+    const form=document.createElement('form');
+    form.dataset.node=node.id;
+    form.className='mt-3';
+    form.innerHTML='<div class="row g-3 mb-3">'+
+      '<label class="col-12 col-sm-4">可分配 CPU (%)<input class="form-control mt-1" required type="number" min="100" max="500" name="cpu" value="'+esc(node.cpuPercent||150)+'"></label>'+
+      '<label class="col-12 col-sm-4">可分配内存 (%)<input class="form-control mt-1" required type="number" min="100" max="200" name="memory" value="'+esc(node.memoryPercent||100)+'"></label></div>'+
+      '<button class="btn btn-sm btn-primary">保存配额</button>';
+    form.onsubmit=event=>{
+      event.preventDefault();
+      run(async()=>{
+        await deploymentPut('nodes/capacity',{id:node.id,cpuPercent:form.elements.cpu.valueAsNumber,memoryPercent:form.elements.memory.valueAsNumber});
+        toast('配额已保存');
+      });
+    };
+    return form;
+  }));
+  await selectDockerNode(dockerNodes[selectedDockerNode]?selectedDockerNode:entries[0]?.id||'');
+}
+$('renameNode').onclick=()=>{
+  const node=dockerNodes[selectedDockerNode];
+  $('nodeName').value=node.name||node.id;
+  $('renameDialog').showModal();
+  $('nodeName').select();
+};
+$('renameForm').onsubmit=event=>{
+  event.preventDefault();
+  run(async()=>{
+    await deploymentPut('nodes/name',{id:selectedDockerNode,name:$('nodeName').value.trim()});
+    $('renameDialog').close();
+    await showDockerNodes();
+  });
+};
+$('deleteNode').onclick=()=>run(async()=>{
+  const node=dockerNodes[selectedDockerNode];
+  if(!await confirmAction('删除节点','从 Gateway 节点列表移除该节点。','仍有应用依赖时会拒绝删除。',node.name||node.id))return;
+  await deploymentRequest('nodes?'+new URLSearchParams({id:node.id}),'DELETE');
+  await showDockerNodes();
+});
+$('checkNode').onclick=async()=>{
+  const request=++nodeCheck;
+  const status=$('nodeCheckResult');
+  $('checkNode').disabled=true;
+  status.textContent='验证中…';
+  status.removeAttribute('data-error');
+  try{
+    await api('deployment/nodes/check',{id:selectedDockerNode});
+    if(request===nodeCheck)status.textContent='SSH 和 Docker 校验通过';
+  }catch(error){
+    if(request!==nodeCheck)return;
+    status.dataset.error='true';
+    status.textContent=error.message;
+  }finally{
+    if(request===nodeCheck)$('checkNode').disabled=false;
+  }
+};
 
 function deploymentHealthStatus(item) {
   if (!item.health) return null;
@@ -858,7 +897,6 @@ document.addEventListener('fullscreenchange', () => {
 });
 $('deploymentSearch').oninput = renderDeploymentView;
 $('deploymentNew').onclick = () => openDeploymentApp();
-$('deploymentOpenLogs').onclick = () => run(() => navigatePage('logs'));
 $('deploymentOpenArtifact').onclick = () => {
   const appID = $('deploymentAppID');
   if (!deploymentField('AppID')) {
@@ -953,12 +991,17 @@ for (const event of ['touchend','touchcancel']) {
   deploymentViewport.addEventListener(event,()=>{deploymentPinch=null;});
 }
 $('deploymentRefreshNodes').onclick = () => run(showDockerNodes);
+$('installDialog').onclose=()=>{$('deploymentInstall').textContent=''};
 $('deploymentCopyInstall').onclick = () => run(async () => {
   const result = await api('deployment/nodes/install', {});
   const command = $('deploymentInstall');
   command.textContent = result.install;
-  command.hidden = false;
-  await copyText(result.install);
+  $('installStatus').textContent='请复制命令到目标节点执行。';
+  $('installDialog').showModal();
+  try{
+    await copyText(result.install);
+    $('installStatus').textContent='安装命令已复制。';
+  }catch{command.focus()}
 });
 $('deploymentReplicas').oninput = () => {
   const minimum = $('deploymentReplicas');

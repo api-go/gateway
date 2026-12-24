@@ -1,4 +1,8 @@
-# Gateway
+# Gateway v1.5.39
+
+管理台采用 api-go/ui 单行导航。Host 和节点列表与详情可分别滚动。监控矩阵的表头保持固定，点击工具栏灯泡查看检查规则和图例。
+
+启用日志采集后，log-collector 与其他服务实例共用监控策略，每 60 秒检查一次 /healthz。标准报警消息显示事件时间和时区偏移。
 
 滚动发布保留上传制品的文件修改时间。增量制品中沿用的文件保留基线时间。
 
@@ -8,7 +12,7 @@
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.35 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.61、Discover v1.5.26 和 Log v1.5.22。
+基于 `github.com/api-go/service` 的动态网关。v1.5.39 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.62、Discover v1.5.27 和 Log v1.5.23。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 

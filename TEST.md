@@ -1,5 +1,12 @@
 # Gateway 验证报告
 
+## v1.5.39 发布验证（2026-12-24）
+
+- 在 GOWORK=off 且无 replace 的环境下，go test -v ./...、go test -bench=. ./...、go vet ./... 通过。默认跳过的集群可靠性场景未计入。BenchmarkACLScope/directory-16 为 10.74 ns/op，16 B/op，1 alloc/op。
+- node tests/acl-ui.cjs 与 Chrome 下的 tests/rule-editor-browser.cjs 通过，覆盖中英文切换、独立滚动、监控表头逐帧位置、灯泡提示与 Esc 关闭。
+- 使用 64 行模拟数据在 320、390、1336 像素宽度检查 Host 和实例的小时、日矩阵，表头纵向偏移与末列水平误差均为 0 像素。
+- 使用 go doc -all ./core 和源码差异复核公开接口。
+
 ## v1.5.38 发布验证（2026-12-16）
 
 - 增量制品测试验证更新文件使用 ZIP 时间，沿用文件保留基线时间。

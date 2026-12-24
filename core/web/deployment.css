@@ -212,7 +212,6 @@ button.node-resource-card{width:100%;display:block;text-align:left;padding:16px;
 .deployment-stage[data-zoom="145"]{zoom:145%}
 .deployment-stage[data-zoom="150"]{zoom:150%}
 
-aside nav button .nav-alert-count{background:var(--danger);color:#fff;font-weight:700}
 #nodeDetails .node-resource-readings{gap:16px 24px}
 .node-container-section{margin-block:24px}
 #app[data-page=logs] main{display:flex;flex-direction:column;overflow:hidden;height:100vh}
@@ -233,15 +232,6 @@ aside nav button .nav-alert-count{background:var(--danger);color:#fff;font-weigh
 #logCollectorLines{flex:1;min-height:0;overflow:auto}
 #logCollectorLines .log-viewer{margin:0;padding:.18rem .45rem;font-size:.86rem;line-height:1.5}
 
-nav button{align-items:center}
-nav .nav-counts{display:inline-flex;align-items:center;gap:3px;background:transparent;padding:0}
-nav .nav-alert-count[hidden]{display:none}
-.sidebar-bottom .gateway-preferences{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem}
-.sidebar-bottom .gateway-preferences select{width:100%;min-width:0;border:0;background-color:transparent;padding-inline:.1rem 1rem}
-.sidebar-account{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:.25rem}
-.sidebar-account>*{padding-inline-start:.1rem;justify-self:stretch}
-.sidebar-account a{color:var(--accent);text-decoration:none;white-space:nowrap}
-.sidebar-account a:hover{text-decoration:underline}
 .node-details-body{display:grid;gap:1rem;padding:1rem}
 #nodeDetails .node-resource-readings{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:900px){#nodeDetails .node-resource-readings{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -277,9 +267,6 @@ select:not([multiple]):not([size]),select[size="1"]{
   background-position:right .85rem top calc(50% + 1px),right .55rem top calc(50% + 1px);
   background-size:.3rem .3rem;
   background-repeat:no-repeat;
-}
-.sidebar-bottom .gateway-preferences select{
-  background-position:right .55rem top calc(50% + 1px),right .25rem top calc(50% + 1px);
 }
 
 .log-search-controls{display:flex;align-items:center;gap:.35rem;flex:1 0 auto;min-width:max-content;margin-inline:.35rem}
@@ -324,6 +311,115 @@ button.deployment-dots{position:relative;z-index:2;padding:.2rem 0;min-height:1r
 .deployment-stage[data-zoom="200"]{zoom:200%}
 .deployment-viewport{touch-action:pan-x pan-y}
 
-.deployment-nav{position:relative;display:flex;min-width:0}
-.deployment-nav [data-page]{flex:1}
-.deployment-nav .nav-alert-count{align-self:center;background:var(--danger);color:#fff;font-weight:700;border-radius:4px;padding:3px 7px;margin-right:4px}
+
+#app {flex-direction:column}
+#app[data-page=logs] {height:100dvh;overflow:hidden}
+#app:is([data-page=deployment],[data-page=logs])>main {height:auto;min-height:0;flex:1}
+#logsPage .log-content {min-width:0}
+#hostScope {width:auto}
+/* The viewport belongs to Nav and one workspace. Only content panes scroll. */
+html,body {height:100%;overflow:hidden}
+#login {height:100dvh;overflow:auto}
+#app {display:flex;height:100dvh;min-height:0;overflow:hidden}
+#app.hidden,#app>main>section.hidden {display:none!important}
+#app>main {margin:0;max-width:none;min-height:0;padding:0!important}
+#app>main>section {min-height:0;min-width:0;flex:1;overflow:hidden;margin:0}
+#app>main>section:is(#monitorPage,#certificatesPage,#keysPage,#settingsPage,#eventsPage,#registryPage) {display:flex;flex-direction:column}
+.workspace-scroll,#nodesPage>div,#logApps,#hostChoices {min-height:0;overscroll-behavior:contain}
+.workspace-scroll>.panel {margin:0 0 .5rem}
+.workspace-scroll>.panel[hidden] {display:none}
+#eventsPage>.panel,#registryPage>.panel {display:flex;flex-direction:column;min-height:0;margin:0;flex:1}
+#eventsPage .table-scroll,#registryPage .table-scroll {flex:1;min-height:0}
+#eventsPage .panel-bar,#registryPage .panel-bar {padding:.5rem 1rem}
+#eventsPage h2,#registryPage h2 {font-size:1rem}
+#eventsPage .footnote {margin:.4rem 1rem}
+#hostPicker {width:clamp(19rem,26vw,25rem);flex:none;min-height:0}
+#hostContent {min-width:0}
+#hostPicker #search {width:1%;min-width:0}
+#hostPicker #hostScope {flex:none}
+#hostContent #editor {position:static;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-shadow:none;border:none;border-radius:0;overflow:hidden}
+#hostContent:has(#editor[open]) #hostHint {display:none}
+#editor .tabs {overflow-x:auto;white-space:nowrap}
+#editor .dialog-footer .actions {flex-wrap:wrap}
+#editor .dialog-header>div {min-width:0}
+#editorTitle {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#closeEditor {white-space:nowrap}
+#nodesPage>div:first-child {flex:none}
+#nodesPage>div:last-child {flex:1;min-width:0}
+#nodesPage .panel {margin-bottom:.75rem}
+#deploymentHeaderActions button {white-space:nowrap}
+#deploymentPage .deployment-toolbar {padding:.5rem;gap:.5rem;max-height:35%;overflow:auto}
+#deploymentPage .deployment-actions {flex-wrap:wrap}
+#logsPage .log-content {min-height:0}
+@media(max-width:767px){
+  #hostPicker {width:100%}
+  #hostsPage.editing #hostPicker,#hostsPage:not(.editing) #hostContent {display:none!important}
+  #editor .dialog-footer {flex-direction:row}
+  #editor .dialog-footer .actions {gap:.3rem}
+  #editor .dialog-footer button {padding:.45rem}
+  #editorBody {padding:.75rem}
+  #editor .tabs {gap:1rem;padding:0 .75rem}
+  #editor .tabs button {padding-block:.6rem}
+}
+
+#deploymentPage .deployment-toggle {gap:0}
+#deploymentPage #deploymentSearch {flex:1;min-width:7rem}
+#app .workspace-scroll .panel:first-child {margin-top:0}
+#hostContent #editorMessage {max-height:20%;overflow:auto}
+@media(max-height:480px){
+  #editor .editor-status,#editor .dialog-header h2 {display:none}
+  #editor .dialog-header {padding-block:0!important}
+  #editor .tabs button {padding-block:.3rem}
+  #editor .dialog-footer {padding-block:.25rem!important}
+}
+
+#app toolbar.ui-toolbar {height:3.25rem;min-height:3.25rem;padding-block:0}
+#app toolbar .btn,#app toolbar select {height:2.25rem;white-space:nowrap;padding-block:.25rem}
+#app toolbar [data-toolbar-group] {overflow:hidden}
+#app toolbar .btn-group {max-width:100%;scrollbar-width:none}
+#app toolbar .btn-group>.btn {flex:none}
+.workspace-actions:not([hidden]),.workspace-actions .actions {display:flex;gap:.4rem;align-items:center;flex-wrap:nowrap}
+#app toolbar #monitorScale {max-width:14rem}
+#nodeScroll,#nodePicker {min-height:0;overscroll-behavior:contain}
+#nodeScroll .node-container-section {margin-top:.75rem}
+#nodeScroll .node-container-section[hidden],#nodePicker:empty {display:none!important}
+#nodeCheckResult:not(:empty) {margin-block:.75rem}
+#installDialog pre {white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){
+  #app toolbar #monitorScale {max-width:6rem}
+  #app toolbar .btn {padding-inline:.45rem}
+  #app toolbar .workspace-actions .actions {gap:.25rem}
+}
+
+/* The header and the rows share one two-axis scroll container. */
+.table-scroll thead th {position:sticky;top:0;z-index:2;background:var(--panel);white-space:nowrap;box-shadow:inset 0 -1px var(--line)}
+#monitorMatrixHint {margin:auto;max-width:min(32rem,90vw);max-height:70dvh;line-height:1.75}
+#monitorPage .panel:has(.monitor-matrix):not(.d-none) {height:100%;margin:0}
+#monitorPage .monitor-matrix {overflow:clip}
+.monitor-matrix table {display:flex;flex-direction:column;height:100%;min-width:0;--name-width:clamp(9rem,20vw,17rem)}
+.monitor-matrix thead {display:block;flex:none;overflow:hidden}
+.monitor-matrix tbody {display:block;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+.monitor-matrix tr {display:grid;min-width:100%;width:calc(var(--name-width) + var(--periods,24) * 5.25rem);grid-template-columns:var(--name-width) repeat(var(--periods,24),minmax(0,1fr))}
+.monitor-matrix thead th {position:static;text-align:center;padding:.7rem .25rem;background:var(--panel)}
+.monitor-matrix :is(th,td):first-child {position:sticky;left:0;z-index:3;background:var(--panel);min-width:0;max-width:none;padding:.65rem;text-align:left;overflow-wrap:anywhere}
+.monitor-matrix td[colspan]:first-child {position:static;grid-column:1 / -1}
+.monitor-matrix td {display:flex;align-items:center;justify-content:center}
+.monitor-matrix td:first-child {justify-content:flex-start}
+.monitor-matrix .host-entry {min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){
+  #app #monitorPage toolbar #monitorScale {max-width:5.5rem}
+  #app #monitorPage toolbar .btn {padding-inline:.4rem}
+  #app #monitorPage toolbar {gap:.25rem!important;padding-inline:.3rem!important}
+}
+.workspace-scroll>.panel:has(>.table-scroll) {display:flex;flex-direction:column;max-height:100%;margin-bottom:0}
+.workspace-scroll>.panel>.table-scroll {min-height:0;flex:1 1 auto}
+.workspace-scroll>.panel>:not(.table-scroll) {flex:none}
+.workspace-scroll>.panel>p,.workspace-scroll>.panel>details {max-height:30%;overflow:auto}
+#nodeScroll:has(#nodeContainers:not([hidden])) {display:flex;flex-direction:column}
+#nodeDetails:has(#nodeContainers:not([hidden])) {min-height:0;display:flex;flex-direction:column}
+#nodeContainers {min-height:0;display:flex;flex-direction:column}
+#nodeContainers .table-scroll {min-height:0}
+#nodeContainers :is(th,td) {padding:.65rem .75rem}
+#nodeContainers td:first-child {overflow-wrap:anywhere;min-width:10rem;max-width:24rem}
+#nodeContainers td:not(:first-child) {white-space:nowrap}
+dialog .table-scroll {max-height:52dvh}

@@ -61,17 +61,33 @@ async function testMonitorSettings(){
  }
 }
 $('testMonitor').onclick=()=>run(testMonitorSettings);
+let channelRequest=0;
+async function loadAlertChannels(){
+ const request=++channelRequest;
+ $('newAlertChannel').disabled=true;
+ $('alertChannelRows').innerHTML='<tr><td colspan="5">正在读取报警通道…</td></tr>';
+ try{
+  const result=await api('alerts');
+  if(request!==channelRequest)return;
+  alertChannels=result.channels;
+  alertRevision=result.revision;
+  renderAlerts();
+  $('newAlertChannel').disabled=false;
+ }catch(error){
+  if(request!==channelRequest)return;
+  $('alertChannelRows').innerHTML='<tr><td colspan="5">报警通道读取失败，请刷新重试。</td></tr>';
+  throw error;
+ }
+}
+$('refreshAlerts').onclick=()=>run(loadAlertChannels);
 async function showMonitor() {
- const [alerts,resources,services]=await Promise.all([
-  api('alerts'),api('deployment/resources'),api('deployment?view=monitor'),showMonitorMatrix(true),
+ const [resources,services]=await Promise.all([
+  api('deployment/resources'),api('deployment?view=monitor'),showMonitorMatrix(true),loadAlertChannels(),
  ]);
- alertChannels=alerts.channels;
- alertRevision=alerts.revision;
- renderAlerts();
  renderContainerResources(resources,false);
  renderServiceMonitor(services);
  scrollMonitorToLatest();
- renderCollectorMonitor(services.collector);
+
 }
 function openMonitorDetail(anchor,title,body) {
  const panel=$('monitorDetail');
@@ -93,7 +109,28 @@ function renderServiceMonitor(data) {
 }
 let monitorMatrix=[];
 async function showMonitorMatrix(scrollEnd=false){monitorMatrix=(await api('monitor-matrix')).filter(row=>row.enabled);renderMonitorMatrix();if(scrollEnd)scrollMonitorToLatest()}
-function scrollMonitorToLatest(){for(const box of document.querySelectorAll('.monitor-matrix'))box.scrollLeft=box.scrollWidth;}
+// Only the body scrolls vertically. Both rows use the same grid tracks.
+const monitorBodies=document.querySelectorAll('.monitor-matrix tbody');
+function alignMonitorHeader(body){
+  const head=body.closest('table').tHead;
+  const gutter=body.offsetWidth-body.clientWidth;
+  head.style.paddingInlineEnd=gutter+'px';
+  head.scrollLeft=body.scrollLeft;
+}
+for(const body of monitorBodies){
+  body.tabIndex=0;
+  body.addEventListener('scroll',()=>alignMonitorHeader(body),{passive:true});
+}
+const monitorSize=new ResizeObserver(entries=>{
+  for(const {target} of entries)alignMonitorHeader(target);
+});
+monitorBodies.forEach(body=>monitorSize.observe(body));
+function scrollMonitorToLatest(){
+  for(const body of monitorBodies){
+    body.scrollLeft=body.scrollWidth;
+    alignMonitorHeader(body);
+  }
+}
 function monitorBucketTime(bucket){return new Date(bucket.unixMS ?? bucket.time)}
 function monitorDayKey(time){const d=new Date(time);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function monitorPeriodState(bucket){if(bucket?.states?.length)return bucket.states.at(-1);const recent=bucket?.recent||[];return recent.length?recent.at(-1)?'good':'bad':bucket?.error?'unknown':'good'}
@@ -102,7 +139,7 @@ function renderMonitorMatrix(){
  renderProbeMatrix(monitorMatrix,'monitorMatrixHead','monitorMatrixRows','Host');
  renderProbeMatrix(serviceMonitorMatrix,'serviceMonitorHead','serviceMonitorRows','服务');
 }
-function renderProbeMatrix(matrix,head,body,label){const daily=$('monitorScale').value==='day';const now=new Date();now.setMinutes(0,0,0);if(daily)now.setHours(0);const count=daily?30:24;const periods=Array.from({length:count},(_,i)=>{const d=new Date(now);if(daily)d.setDate(d.getDate()-(count-1-i));else d.setHours(d.getHours()-(count-1-i));return d});const key=d=>daily?monitorDayKey(d):String(new Date(d).getTime());$(head).innerHTML='<tr><th>'+label+'</th>'+periods.map(d=>`<th title="${esc(d.toLocaleString())}">${daily?(d.getMonth()+1)+'/'+d.getDate():String(d.getHours()).padStart(2,'0')+':00'}</th>`).join('')+'</tr>';$(body).innerHTML=matrix.map(row=>{const buckets={};for(const b of [...((daily&&row.days?.length?row.days:row.buckets)||[])].sort((a,b)=>monitorBucketTime(a)-monitorBucketTime(b))){const k=key(monitorBucketTime(b));const v=buckets[k]||(buckets[k]={checks:0,successes:0,duration:0,error:'',errors:0,legacyErrors:false,output:null,recent:[]});v.recent=[...v.recent,...(b.states||b.recent||[])].slice(-5);v.states=b.states;v.checks+=b.checks;v.successes+=b.successes;v.duration+=b.durationTotalMS||0;v.errors+=b.errors||0;v.legacyErrors ||= !!b.legacyErrors||!!b.error&&!b.errors; if(b.error){v.error=b.error;v.output=b.output}else if(!v.error)v.output=b.output}return `<tr><td><button class="host-name host-entry" data-monitor-detail="${esc(row.hostID)}"><strong>${esc(row.domains.join('；'))}</strong>${row.error||!row.enabled?'<span class="muted">'+esc(row.error||row.reason)+'</span>':''}</button></td>${periods.map(d=>{const b=buckets[key(d)];const state=b?monitorPeriodState(b):'empty';const counts=b?(b.legacyErrors?'≤':'')+b.successes+'/'+b.checks:'';const status=state==='unknown'?'旧数据未记录最近状态':state==='good'?'最近成功':state==='warn'?'最近部分实例成功':'最近失败';const title=b?`${d.toLocaleString()} · ${status} · 成功 ${counts} · 平均 ${Math.round(b.duration/b.checks)} ms · 最近5次左旧右新${b.error?' · 周期失败：'+b.error:''}`:d.toLocaleString()+' · 无检查数据';return `<td><button class="monitor-cell ${state}" data-monitor-detail="${esc(row.hostID)}" data-period-start="${d.toISOString()}" data-period-day="${daily}" title="${esc(title)}"><span>${!b?'—':state==='good'?Math.round(b.duration/b.checks)+' ms':esc(counts)}</span>${monitorRecentDots(b?.recent)}</button></td>`}).join('')}</tr>`}).join('')||'<tr><td colspan="'+(count+1)+'">暂无检查数据</td></tr>';
+function renderProbeMatrix(matrix,head,body,label){const daily=$('monitorScale').value==='day';const now=new Date();now.setMinutes(0,0,0);if(daily)now.setHours(0);const count=daily?30:24;$(head).closest('table').style.setProperty('--periods',count);const periods=Array.from({length:count},(_,i)=>{const d=new Date(now);if(daily)d.setDate(d.getDate()-(count-1-i));else d.setHours(d.getHours()-(count-1-i));return d});const key=d=>daily?monitorDayKey(d):String(new Date(d).getTime());$(head).innerHTML='<tr><th>'+label+'</th>'+periods.map(d=>`<th title="${esc(d.toLocaleString())}">${daily?(d.getMonth()+1)+'/'+d.getDate():String(d.getHours()).padStart(2,'0')+':00'}</th>`).join('')+'</tr>';$(body).innerHTML=matrix.map(row=>{const buckets={};for(const b of [...((daily&&row.days?.length?row.days:row.buckets)||[])].sort((a,b)=>monitorBucketTime(a)-monitorBucketTime(b))){const k=key(monitorBucketTime(b));const v=buckets[k]||(buckets[k]={checks:0,successes:0,duration:0,error:'',errors:0,legacyErrors:false,output:null,recent:[]});v.recent=[...v.recent,...(b.states||b.recent||[])].slice(-5);v.states=b.states;v.checks+=b.checks;v.successes+=b.successes;v.duration+=b.durationTotalMS||0;v.errors+=b.errors||0;v.legacyErrors ||= !!b.legacyErrors||!!b.error&&!b.errors; if(b.error){v.error=b.error;v.output=b.output}else if(!v.error)v.output=b.output}return `<tr><td><button class="host-name host-entry" data-monitor-detail="${esc(row.hostID)}"><strong>${esc(row.domains.join('；'))}</strong>${row.error||!row.enabled?'<span class="muted">'+esc(row.error||row.reason)+'</span>':''}</button></td>${periods.map(d=>{const b=buckets[key(d)];const state=b?monitorPeriodState(b):'empty';const counts=b?(b.legacyErrors?'≤':'')+b.successes+'/'+b.checks:'';const status=state==='unknown'?'旧数据未记录最近状态':state==='good'?'最近成功':state==='warn'?'最近部分实例成功':'最近失败';const title=b?`${d.toLocaleString()} · ${status} · 成功 ${counts} · 平均 ${Math.round(b.duration/b.checks)} ms · 最近5次左旧右新${b.error?' · 周期失败：'+b.error:''}`:d.toLocaleString()+' · 无检查数据';return `<td><button class="monitor-cell ${state}" data-monitor-detail="${esc(row.hostID)}" data-period-start="${d.toISOString()}" data-period-day="${daily}" title="${esc(title)}"><span>${!b?'—':state==='good'?Math.round(b.duration/b.checks)+' ms':esc(counts)}</span>${monitorRecentDots(b?.recent)}</button></td>`}).join('')}</tr>`}).join('')||'<tr><td colspan="'+(count+1)+'">暂无检查数据</td></tr>';
  $(body).onclick=event=>{
   const button=event.target.closest('[data-monitor-detail]');
   if (!button) return;
@@ -130,14 +167,14 @@ function renderMonitorInstances(round) {
   (missing?'<li>'+missing+' 个实例未发现探测端点</li>':'')+'</ul>';
 }
 $('monitorScale').onchange=()=>{renderMonitorMatrix();scrollMonitorToLatest()};
-$('refreshMonitorMatrix').onclick=()=>run(()=>showMonitorMatrix(true));
+$('refreshMonitorMatrix').onclick=()=>run(showMonitor);
 function alertMode(){const provider=$('alertChannelProvider').value,custom=provider==='custom',signing=provider==='dingtalk'||provider==='feishu';$('alertScriptLabel').classList.toggle('hidden',!custom);$('alertWebhookLabel').classList.toggle('hidden',custom);$('alertSignLabel').classList.toggle('hidden',!signing);if(!signing)$('alertChannelSign').checked=false;$('alertSecretLabel').classList.toggle('hidden',!signing||!$('alertChannelSign').checked);$('alertCredentialHelp').innerHTML=(custom?'http.request 支持自定 URL、签名与请求，最多 5 次、总计 8 秒，返回 {ok:true}。脚本内的凭据随脚本保存并对管理员可见。 <a href="/lowcode-guide.txt" target="_blank" rel="noopener">低代码指引 ↗</a>':'Webhook 和签名密钥加密保存，不回显；编辑时留空保留。');$('alertProviderHelp').textContent={wecom:'企微使用 Webhook 中的 key。',dingtalk:'机器人开启加签后勾选签名并填写密钥。',feishu:'机器人开启签名校验后勾选签名并填写密钥。',custom:'独立发送函数 (event, http)：在脚本内自定 URL、签名、请求参数与业务回执。无需填写标准 Webhook 或签名表单。'}[provider]}
 function resetAlert(){editingAlert=null;$('alertChannelForm').reset();$('alertFormError').classList.add('hidden');$('alertChannelTitle').textContent='添加报警通道';alertMode()}
 async function editAlert(channel){alertHosts=await api('hosts');resetAlert();editingAlert=channel;if(channel){$('alertHostMode').value=channel.hostMode||'all';$('alertFailureThreshold').value=channel.failureThreshold||3;$('alertChannelName').value=channel.name;$('alertChannelProvider').value=channel.provider;$('alertChannelEnabled').checked=channel.enabled;$('alertChannelSign').checked=channel.sign;$('alertChannelScript').value=channel.script||'';$('alertRepeatSeconds').value=channel.repeatSeconds||0;$('alertTimezone').value=channel.timezone||'Asia/Shanghai';$('alertQuietStart').value=channel.quietStart||'';$('alertQuietEnd').value=channel.quietEnd||'';$('alertChannelTitle').textContent='编辑通道 · '+channel.name;alertMode()}renderAlertHosts(channel?.hostIDs||[]);$('alertDialog').showModal()}
 function renderAlertHosts(selected=[]){$('alertHostChoices').innerHTML=alertHosts.map(record=>`<label class="check"><input type="checkbox" name="alertHost" value="${esc(record.draft.id)}" ${selected.includes(record.draft.id)?'checked':''}>${esc((record.current?.domains||record.draft.domains).join('；'))}</label>`).join('')||'<p class="muted">暂无Host</p>';alertHostMode()}
 function alertHostMode(){$('alertHostChoices').classList.toggle('hidden',$('alertHostMode').value!=='selected')}
 $('alertHostMode').onchange=alertHostMode;
-function renderAlerts(){$('alertChannelRows').innerHTML=alertChannels.map(channel=>`<tr><td>${esc(channel.name)}</td><td>${esc({dingtalk:'钉钉',wecom:'企微',feishu:'飞书',custom:'高级自定义'}[channel.provider])}</td><td>${channel.sign?'已启用':'—'}</td><td><span class="badge ${channel.enabled?'good':'warn'}">${channel.enabled?'启用':'停用'}</span><br><span class="muted small">${channel.hostMode==='selected'?'已选 '+(channel.hostIDs||[]).length+' 个 Host':'全部 Host'} · 连续失败 ${channel.failureThreshold||3} 次</span><br><span class="muted small">${channel.repeatSeconds?'故障每 '+channel.repeatSeconds+' 秒提醒':'状态变化时提醒'}${channel.quietStart?'；勿扰 '+esc(channel.quietStart)+'–'+esc(channel.quietEnd):''}</span></td><td><button data-alert-edit="${esc(channel.id)}">编辑</button><button data-alert-test="${esc(channel.id)}">发送测试报警</button><button data-alert-delete="${esc(channel.id)}" class="danger">删除</button></td></tr>`).join('')||'<tr><td colspan="5">暂无报警通道</td></tr>';$('alertChannelRows').querySelectorAll('[data-alert-edit]').forEach(button=>button.onclick=()=>run(()=>editAlert(alertChannels.find(channel=>channel.id===button.dataset.alertEdit))));$('alertChannelRows').querySelectorAll('[data-alert-delete]').forEach(button=>button.onclick=()=>run(async()=>{if(!await confirmAction('删除报警通道','删除后该通道停止接收所有Host的报警。','','删除'))return;await api('alerts/delete',{channel:{id:button.dataset.alertDelete},revision:alertRevision});await showMonitor()}));$('alertChannelRows').querySelectorAll('[data-alert-test]').forEach(button=>button.onclick=()=>run(async()=>{if(!await confirmAction('发送测试报警','这会向该通道发送一条真实消息。测试消息不受勿扰时段影响。','','发送'))return;await api('alerts/test',{channel:{id:button.dataset.alertTest}});toast('机器人已确认接收测试消息')}))}
+function renderAlerts(){$('alertChannelRows').innerHTML=alertChannels.map(channel=>`<tr><td>${esc(channel.name)}</td><td>${esc({dingtalk:'钉钉',wecom:'企微',feishu:'飞书',custom:'高级自定义'}[channel.provider])}</td><td>${channel.sign?'已启用':'—'}</td><td><span class="badge ${channel.enabled?'good':'warn'}">${channel.enabled?'启用':'停用'}</span><br><span class="muted small">${channel.hostMode==='selected'?'已选 '+(channel.hostIDs||[]).length+' 个 Host':'全部 Host'} · 连续失败 ${channel.failureThreshold||3} 次</span><br><span class="muted small">${channel.repeatSeconds?'故障每 '+channel.repeatSeconds+' 秒提醒':'状态变化时提醒'}${channel.quietStart?'；勿扰 '+esc(channel.quietStart)+'–'+esc(channel.quietEnd):''}</span></td><td><button data-alert-edit="${esc(channel.id)}">编辑</button><button data-alert-test="${esc(channel.id)}">发送测试报警</button><button data-alert-delete="${esc(channel.id)}" class="danger">删除</button></td></tr>`).join('')||'<tr><td colspan="5">当前网关未配置报警通道。监控仍在运行，无法通过机器人发送通知。</td></tr>';$('alertChannelRows').querySelectorAll('[data-alert-edit]').forEach(button=>button.onclick=()=>run(()=>editAlert(alertChannels.find(channel=>channel.id===button.dataset.alertEdit))));$('alertChannelRows').querySelectorAll('[data-alert-delete]').forEach(button=>button.onclick=()=>run(async()=>{if(!await confirmAction('删除报警通道','删除后该通道停止接收所有Host的报警。','','删除'))return;await api('alerts/delete',{channel:{id:button.dataset.alertDelete},revision:alertRevision});await showMonitor()}));$('alertChannelRows').querySelectorAll('[data-alert-test]').forEach(button=>button.onclick=()=>run(async()=>{if(!await confirmAction('发送测试报警','这会向该通道发送一条真实消息。测试消息不受勿扰时段影响。','','发送'))return;await api('alerts/test',{channel:{id:button.dataset.alertTest}});toast('机器人已确认接收测试消息')}))}
 $('alertChannelForm').onsubmit=async event=>{event.preventDefault();$('alertFormError').classList.add('hidden');try{const custom=$('alertChannelProvider').value==='custom';await api('alerts/save',{channel:{hostMode:$('alertHostMode').value,hostIDs:$('alertHostMode').value==='all'?[]:Array.from(document.querySelectorAll('[name="alertHost"]:checked')).map(input=>input.value),failureThreshold:Number($('alertFailureThreshold').value),id:editingAlert?.id||'',name:$('alertChannelName').value.trim(),provider:$('alertChannelProvider').value,enabled:$('alertChannelEnabled').checked,sign:!custom&&$('alertChannelSign').checked,script:custom?$('alertChannelScript').value.trim():'',repeatSeconds:Number($('alertRepeatSeconds').value),quietStart:$('alertQuietStart').value,quietEnd:$('alertQuietEnd').value,timezone:$('alertTimezone').value.trim()},webhook:custom?'':$('alertChannelWebhook').value.trim(),secret:custom||!$('alertChannelSign').checked?'':$('alertChannelSecret').value,revision:alertRevision});$('alertDialog').close();resetAlert();await showMonitor();toast('报警通道已保存')}catch(error){$('alertFormError').textContent=error.message;$('alertFormError').classList.remove('hidden')}};
 $('alertChannelProvider').onchange=alertMode;$('alertChannelSign').onchange=alertMode;$('cancelAlertEdit').onclick=$('closeAlertDialog').onclick=()=>{$('alertDialog').close();resetAlert()};$('newAlertChannel').onclick=()=>run(()=>editAlert(null));
 const dingTalkExample=`function(event, http) {
@@ -155,8 +192,9 @@ const dingTalkExample=`function(event, http) {
 }`;
 $('insertDingExample').onclick=async()=>{if($('alertChannelScript').value.trim()&&!await confirmAction('插入钉钉示例','这会替换当前编辑框中的脚本。','','替换'))return;$('alertChannelScript').value=dingTalkExample};
 
-setInterval(()=>{if($('app').classList.contains('hidden')||document.hidden)return;if(!$('hostsPage').classList.contains('hidden'))refreshHosts().catch(()=>{monitorStatuses={};renderHosts()});if(!$('registryPage').classList.contains('hidden'))run(showRegistry);if(!$('monitorPage').classList.contains('hidden')){run(showMonitorMatrix);run(async()=>{const data=await api('deployment?view=monitor');renderServiceMonitor(data);renderCollectorMonitor(data.collector)})}},30000);
-enter().catch(()=>showLogin());
+setInterval(()=>{if($('app').classList.contains('hidden')||document.hidden)return;if(!$('hostsPage').classList.contains('hidden'))refreshHosts().catch(()=>{monitorStatuses={};renderHosts()});if(!$('registryPage').classList.contains('hidden'))run(showRegistry);if(!$('monitorPage').classList.contains('hidden')){run(showMonitorMatrix);run(async()=>{const data=await api('deployment?view=monitor');renderServiceMonitor(data)})}},30000);
+// The SSO overlay starts its own session request in app.js.
+if($('loginForm'))enter().catch(()=>showLogin());
 
 const resourceLabels = {
   cpu:'CPU',memory:'内存',fd:'文件句柄',net:'外网带宽',gpu:'GPU','gpu-memory':'显存',
@@ -298,7 +336,7 @@ $('nodeResourceCards').onclick=event=>{
   const card=event.target.closest('[data-resource-node]');
   if (!card) return;
   resourceNode=card.dataset.resourceNode;
-  $('nodeResourceHistoryTitle').textContent=$('nodeDetailsTitle').textContent+' · 资源历史';
+  $('nodeResourceHistoryTitle').textContent=($('chooseNode').selectedOptions[0]?.text||resourceNode)+' · 资源历史';
   $('nodeResourceHistory').showModal();
   showNodeResourceHistory('minute');
 };
@@ -335,34 +373,39 @@ function renderContainerResources(data, showContainers=true) {
 }
 
 let selectedDockerNode='';
+let resourceRequest=0;
 async function showNodeResources() {
+  const request=++resourceRequest;
+  $('nodeResourceCards').replaceChildren();
+  $('containerResourceRows').replaceChildren();
   $('nodeDetails').hidden = !selectedDockerNode;
   if (!selectedDockerNode) return;
-  if (!alertChannels.length) alertChannels=(await api('alerts')).channels || [];
   $('nodeResourceStatus').textContent = '正在读取节点资源…';
   try {
     const data = await api('deployment/resources');
+    if(request!==resourceRequest)return;
     if (!data.nodes?.[selectedDockerNode]) {
-      selectedDockerNode='';
       $('nodeDetails').hidden=true;
       return;
     }
-    $('nodeDetailsTitle').textContent = data.names?.[selectedDockerNode] || selectedDockerNode;
     renderNodeResourceCards({...data,nodes:{[selectedDockerNode]:data.nodes[selectedDockerNode]}});
     renderContainerResources(data);
+    const time=Date.parse(data.nodes[selectedDockerNode].at);
+    $('nodeResourceStatus').textContent=Number.isFinite(time)?'最近采样 '+new Date(time).toLocaleString():'等待首次采样';
+  } catch(error) {
+    if(request===resourceRequest)$('nodeResourceStatus').textContent = error.message;
+  }
+}
+$('openResourcePolicy').onclick=()=>run(async()=>{
+    const [data,{channels}]=await Promise.all([api('deployment/resources'),api('alerts')]);
     $('nodeResourceThresholds').innerHTML = Object.entries(data.thresholds || {}).map(([metric,rule]) =>
       '<tr data-resource-rule="'+esc(metric)+'"><td>'+esc(resourceLabels[metric] || metric)+'</td>'+
       '<td><input type="number" min="1" max="99" step="0.1" required aria-label="'+esc(resourceLabels[metric]+'预警')+'" value="'+esc(rule.warning)+'"></td>'+
       '<td><input type="number" min="1" max="100" step="0.1" required aria-label="'+esc(resourceLabels[metric]+'报警')+'" value="'+esc(rule.critical)+'"></td></tr>').join('');
-    $('nodeResourceChannel').replaceChildren(new Option('自动使用首个已启用通道',''), ...(alertChannels||[]).map(channel => new Option(channel.name, channel.id)));
+    $('nodeResourceChannel').replaceChildren(new Option(channels.some(c=>c.enabled)?'自动使用首个已启用通道':'无启用通道，仅页面展示',''), ...channels.map(channel => new Option(channel.name, channel.id)));
     $('nodeResourceChannel').value = data.channel || data.defaultChannel || '';
-    const times=Object.values(data.nodes||{}).map(node=>Date.parse(node.at)).filter(value=>Number.isFinite(value)&&value>0);
-    $('nodeResourceStatus').textContent=(times.length ? '最近采样 '+new Date(Math.max(...times)).toLocaleString()+' · ' : '')+'连续 3 次越阈触发';
-  } catch(error) {
-    $('nodeResourceStatus').textContent = error.message;
-  }
-}
-$('refreshNodeResources').onclick = () => run(showNodeResources);
+    $('resourcePolicy').showModal();
+});
 $('nodeResourceForm').onsubmit = event => {
   event.preventDefault();
   run(async () => {
@@ -371,17 +414,12 @@ $('nodeResourceForm').onsubmit = event => {
       return [row.dataset.resourceRule,{warning,critical}];
     }));
     await deploymentPut('resources',{thresholds,channel:$('nodeResourceChannel').value});
+    $('resourcePolicy').close();
     await showNodeResources();
     toast('资源阈值已保存');
   });
 };
 
-
-function renderCollectorMonitor(collector) {
- const panel=$('collectorMonitorPanel');
- panel.hidden=!collector?.state||collector.state==='disabled';
- $('collectorMonitorRows').innerHTML=panel.hidden?'':'<tr><td>log-collector</td><td>'+esc({running:'运行中',starting:'启动中',unavailable:'不可用'}[collector.state]||collector.state)+'</td><td>'+deploymentDots({history:collector.history||[]})+'</td></tr>';
-}
 
 let logCollectorSettings;
 let logCollectorQuery=0;
@@ -551,6 +589,7 @@ async function showApplicationLogLines() {
   const trace=logFieldFilter?.field==='traceid';
   const app=trace?'':$('logCollectorApp').value;
   $('logCollectorApp').disabled=trace;
+  renderLogApps();
   const lines=$('logCollectorLines');
   lines.replaceChildren();
   logTailKeys.clear();

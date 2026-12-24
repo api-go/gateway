@@ -352,9 +352,6 @@ func (m *Manager) runLogCollectorMaintenance(ctx context.Context, state deployme
 		log.Warning("log collector settings unavailable", "error", err.Error())
 		return
 	}
-	if value.Policy.Node != "" {
-		m.recordCollectorHealth(ctx, state, value)
-	}
 	if err := m.reconcileLogCollector(ctx, state, value); err != nil {
 		log.Warning("log collector deployment unavailable", "error", err.Error())
 		return

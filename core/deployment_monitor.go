@@ -58,8 +58,9 @@ type deploymentInstanceHealth struct {
 }
 
 type deploymentInstanceSnapshot struct {
-	At   time.Time
-	Apps map[string]deploymentInstanceHealth
+	At        time.Time
+	Apps      map[string]deploymentInstanceHealth
+	Collector *deploymentInstanceHealth
 }
 
 func (m *Manager) runDeploymentInstanceMonitor(ctx context.Context) error {
@@ -141,6 +142,21 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 			}
 			result.Apps[id] = deploymentInstanceHealth{Revision: app.Revision, Expected: len(release.Nodes), Checks: checks}
 		}
+		// The internal collector has no release or Discover registration. Probe
+		// its assigned node with the same workers without publishing an endpoint.
+		if !endpointsOnly {
+			settings, _, err := m.loadLogCollector()
+			if err == nil && settings.Policy.Node != "" {
+				id := settings.Policy.Node
+				health := &deploymentInstanceHealth{Revision: id, Expected: 1}
+				result.Collector = health
+				if node, ok := state.Nodes[id]; ok && settings.Owner != "" {
+					url := logCollectorURL(node) + "/healthz"
+					health.Checks = []deploymentInstanceCheck{{Address: url}}
+					probes = append(probes, probe{url: url, check: &health.Checks[0]})
+				}
+			}
+		}
 		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}}
@@ -215,19 +231,16 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 			if previous != nil {
 				prior = previous.Apps[id]
 			}
-			if prior.Revision == health.Revision {
-				health.Recent = append(health.Recent, prior.Recent[max(0, len(prior.Recent)-4):]...)
-			}
-			round := deploymentInstanceRound{UnixMS: result.At.UnixMilli(), Expected: health.Expected, Checks: health.Checks}
-			health.Recent = append(health.Recent, round)
-			health.Hours, health.Days = prior.Hours, prior.Days
-			if len(health.Hours) == 0 && len(health.Days) == 0 {
-				for _, old := range prior.Recent {
-					health.addMonitorRound(old, result.At)
-				}
-			}
-			health.addMonitorRound(round, result.At)
+			health.appendRound(prior, result.At)
 			result.Apps[id] = health
+		}
+		if health := result.Collector; health != nil {
+			var prior deploymentInstanceHealth
+			if previous != nil && previous.Collector != nil && previous.Collector.Revision == health.Revision {
+				prior = *previous.Collector
+			}
+			health.appendRound(prior, result.At)
+			m.saveCollectorHealth(*health)
 		}
 
 		if m.rd == nil {
@@ -306,6 +319,21 @@ func (m *Manager) deploymentInstanceHealth() map[string]deploymentInstanceHealth
 		return nil
 	}
 	return snapshot.Apps
+}
+
+func (health *deploymentInstanceHealth) appendRound(prior deploymentInstanceHealth, now time.Time) {
+	if prior.Revision == health.Revision {
+		health.Recent = append(health.Recent, prior.Recent[max(0, len(prior.Recent)-4):]...)
+	}
+	round := deploymentInstanceRound{UnixMS: now.UnixMilli(), Expected: health.Expected, Checks: health.Checks}
+	health.Recent = append(health.Recent, round)
+	health.Hours, health.Days = prior.Hours, prior.Days
+	if len(health.Hours) == 0 && len(health.Days) == 0 {
+		for _, old := range prior.Recent {
+			health.addMonitorRound(old, now)
+		}
+	}
+	health.addMonitorRound(round, now)
 }
 
 func (health *deploymentInstanceHealth) addMonitorRound(round deploymentInstanceRound, now time.Time) {

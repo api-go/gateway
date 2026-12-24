@@ -56,6 +56,9 @@ func TestMonitorSignedRobotAcknowledgements(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
+				if !strings.Contains(string(raw), "2026-01-02 08:00:00 +08:00") {
+					t.Error("missing localized alert timestamp")
+				}
 				if provider == "dingtalk" {
 					stamp := r.URL.Query().Get("timestamp")
 					expected := encoding.Base64(goCrypto.HMACSHA256([]byte("sign-fixture"), []byte(stamp+"\nsign-fixture")))
@@ -91,7 +94,7 @@ func TestMonitorSignedRobotAcknowledgements(t *testing.T) {
 			}
 			state, _ := cast.FromJSON[gateway.State](raw)
 			channel := state.AlertChannels[public.ID]
-			if err := m.SendAlert(context.Background(), channel, gateway.AlertEvent{Domain: "example.test", State: "测试"}); err != nil {
+			if err := m.SendAlert(context.Background(), channel, gateway.AlertEvent{Domain: "example.test", State: "测试", Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}); err != nil {
 				t.Fatal(err)
 			}
 			if calls.Load() != 1 {

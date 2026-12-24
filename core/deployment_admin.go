@@ -380,6 +380,17 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 				var history map[string]deploymentInstanceHealth
 				if snapshot := m.readDeploymentInstanceSnapshot(); snapshot != nil {
 					history = snapshot.Apps
+					if settings.Policy.Node != "" && snapshot.Collector != nil && snapshot.Collector.Revision == settings.Policy.Node {
+						history = make(map[string]deploymentInstanceHealth, len(snapshot.Apps)+1)
+						for id, value := range snapshot.Apps {
+							history[id] = value
+						}
+						name := "log-collector"
+						if _, exists := history[name]; exists {
+							name = "log-collector (internal)"
+						}
+						history[name] = *snapshot.Collector
+					}
 				}
 				writeJSON(w, http.StatusOK, map[string]any{"collector": runtime, "instanceHealth": health, "instanceMonitorHistory": history})
 				return

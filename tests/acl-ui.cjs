@@ -6,7 +6,7 @@ const path=require('node:path');
 const root=path.join(__dirname,'../core/web');
 const elements={};
 function element(){return {innerHTML:'',textContent:'',value:'',open:false,classList:{add(){},remove(){},toggle(){},contains(){return true}},querySelectorAll:()=>[],querySelector:()=>element(),replaceChildren(){this.innerHTML=''},showModal(){this.open=true},close(){this.open=false}}}
-const ctx=vm.createContext({document:{getElementById:id=>elements[id]??=element(),querySelectorAll:()=>[],querySelector:()=>element()},crypto:require('node:crypto').webcrypto,console});
+const ctx=vm.createContext({document:{readyState:'complete',getElementById:id=>elements[id]??=element(),querySelectorAll:()=>[],querySelector:()=>element()},crypto:require('node:crypto').webcrypto,console});
 for(const name of ['app.js','acl.js','rule-editor.js'])vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),ctx);
 const evaluate=source=>vm.runInContext(source,ctx);
 const submit=()=>elements.ruleEditorForm.onsubmit({preventDefault(){}});
