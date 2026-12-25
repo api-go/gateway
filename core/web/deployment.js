@@ -838,6 +838,13 @@ function parseDeploymentCommand(input) {
   return args;
 }
 
+$("deploymentHealthProtocol").onchange = updateDeploymentHealthFields;
+function updateDeploymentHealthFields() {
+  const tcp = deploymentField('HealthProtocol') === 'tcp';
+  $('deploymentHealth').disabled = tcp;
+  $('deploymentHealth').placeholder = tcp ? 'PING / PONG' : '/healthz';
+}
+
 function openDeploymentApp(app = {}) {
   deploymentEditing = app.id || '';
   const values = {
@@ -846,10 +853,12 @@ function openDeploymentApp(app = {}) {
     StartTimeout: app.startTimeout || 60, DrainTimeout: app.drainTimeout || 30,
     CPUMilli: app.id ? app.cpuMilli ?? 0 : 1000, MemoryMiB: app.id ? app.memoryMiB ?? 0 : 2048,
     Targets: (app.nodes || []).join(', '), Health: app.healthURL,
+    HealthProtocol: app.healthProtocol || 'http', HealthPort: app.healthPort || '',
     Ports: (app.ports || []).map(port => port.container ? port.host + ':' + port.container : String(port.host)).join(', '),
     Command: (app.command || []).map(quoteDeploymentArg).join(' '),
   };
   Object.entries(values).forEach(([id,value]) => {$('deployment'+id).value = value ?? '';});
+  updateDeploymentHealthFields();
   $('deploymentAppID').readOnly = Boolean(app.id);
   $('deploymentReplicas').dataset.last = $('deploymentReplicas').value;
   renderDeploymentTargetChoices(app.nodes || []);
@@ -1045,8 +1054,9 @@ $('deploymentAppForm').onsubmit = event => {
       startTimeout: Number(deploymentField('StartTimeout')), drainTimeout: Number(deploymentField('DrainTimeout')),
       cpuMilli: Number(deploymentField('CPUMilli')), memoryMiB: Number(deploymentField('MemoryMiB')),
       nodes: selectedNodes,
-      healthURL: deploymentField('Health'), service: previous ? previous.service || '' : deploymentField('AppID'),
-      healthPort: previous?.healthPort || 0, mounts: previous?.mounts || [],
+      healthProtocol: deploymentField('HealthProtocol'),
+      healthURL: deploymentField('HealthProtocol') === 'tcp' ? '' : deploymentField('Health'), service: previous ? previous.service || '' : deploymentField('AppID'),
+      healthPort: Number(deploymentField('HealthPort')), mounts: previous?.mounts || [],
       command,
       files: Object.fromEntries([...deploymentFiles].filter(([name]) => name !== 'env.yaml' || !deploymentEnvTemplate || !previous || previous.envTemplate)),
       envTemplate: deploymentEnvTemplate && (!previous || Boolean(previous.envTemplate)),

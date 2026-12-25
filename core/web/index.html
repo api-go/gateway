@@ -57,7 +57,7 @@
 <div class="deployment-node-picker deployment-span-2"><label class="deployment-field-caption" for="deploymentTargets">绑定节点</label><input id="deploymentTargets" readonly placeholder="自动调度" aria-controls="deploymentTargetChoices" aria-expanded="false"><div id="deploymentTargetChoices" class="deployment-checkboxes" hidden></div></div>
 </div></fieldset>
 <fieldset class="deployment-form-group"><legend>网络与授权</legend><div class="deployment-form-fields">
-<label class="deployment-span-2">监听端口<input id="deploymentPorts" placeholder="8080 或 8080:8080, 81:8081"></label><label class="deployment-span-3">心跳地址<input id="deploymentHealth" placeholder="/healthz"></label>
+<label class="deployment-span-2">监听端口<input id="deploymentPorts" placeholder="8080 或 8080:8080, 81:8081"></label><label>心跳协议<select id="deploymentHealthProtocol"><option value="http">HTTP(S)</option><option value="tcp">TCP</option></select></label><label>心跳地址<input id="deploymentHealth" placeholder="/healthz"></label><label>心跳端口<input id="deploymentHealthPort" type="number" min="1" max="65535" placeholder="默认首个监听端口"></label>
 <label>启动超时（秒）<input id="deploymentStartTimeout" type="number" min="1" max="300"></label><label>摘流超时（秒）<input id="deploymentDrainTimeout" type="number" min="1" max="300"></label><div class="deployment-field-wide"><label class="deployment-field-caption">授权调用方 <small>（勾选后，Gateway 会为调用方配置访问此服务的 Token）</small></label><div id="deploymentCallers" class="deployment-checkboxes"></div></div></div></fieldset>
 <fieldset class="deployment-form-group"><legend>日志报警</legend><div class="deployment-form-fields">
 <label class="check"><input id="deploymentLogEnabled" type="checkbox" checked>启用</label>

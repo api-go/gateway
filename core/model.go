@@ -37,7 +37,7 @@ type Config struct {
 	LogRetentionDays     int // 0 defaults to 30; application dated log files only.
 }
 
-var GatewayConf = Config{Prefix: "gateway", DataDir: "data/gateway", ClientIP: service.ClientIPPolicy{Mode: "direct"}, MaxRateKeys: 100000}
+var GatewayConf = Config{Prefix: "gateway", DataDir: "data/gateway", MaxRateKeys: 100000}
 
 type AffinityConfig struct {
 	Mode         string // off (default), auto, hash, manual; redis is a legacy alias of auto

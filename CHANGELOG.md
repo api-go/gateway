@@ -1,4 +1,9 @@
-## 未发布
+## [v1.5.40] - 2026-12-25
+
+- TCP 心跳兼容纯 PONG、非 JSON 内容和缺少 status 的 PONG。JSON 含 status 时仅接受字符串 ok，忽略版本和服务名。
+- 应用部署支持 TCP 心跳，默认仍为 HTTP GET /healthz。
+
+- 依赖升级至 Service v1.5.63。可信 HTTP 来源优先读取 X-Real-IP，缺失时回退到 X-Forwarded-For。业务监听支持 PROXY Protocol v1/v2。仅信任 ClientIP.TrustedProxies 中的 TCP 对端，空名单忽略协议地址和客户端 IP 转发头。
 
 - 节点资源预警、报警和恢复通知优先显示节点名称，名称与原始 hostname 不同时另列 hostname。自定义通道通过 event.domain 读取显示名称，event.hostID 仍为原节点 ID。改名不改变注册、发现、告警去重或指标历史。
 - 管理台列表和顶部导航以红色数字显示当前告警。节点按已确认的异常指标计数，候选状态不计入，恢复后在下一次状态刷新时清除。各模块独立汇总，同一事件可能同时出现在监控及所属模块。

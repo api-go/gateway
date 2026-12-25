@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/api-go/cast"
+	"github.com/api-go/gateway/core/internal/health"
 )
 
 type deploymentMonitorPoint struct {
@@ -87,6 +88,7 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 		}
 		type probe struct {
 			url   string
+			tcp   bool
 			check *deploymentInstanceCheck
 		}
 		var probes []probe
@@ -136,7 +138,8 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 			for address, target := range urls {
 				checks[i].Address = address
 				if target != "" {
-					probes = append(probes, probe{url: target, check: &checks[i]})
+					job := probe{url: target, check: &checks[i], tcp: app.HealthProtocol == "tcp"}
+					probes = append(probes, job)
 				}
 				i++
 			}
@@ -165,6 +168,12 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 		for range min(8, len(probes)) {
 			workers.Go(func() {
 				for job := range jobs {
+					if job.tcp {
+						started := time.Now()
+						job.check.OK = health.TCP(ctx, job.url, 2*time.Second)
+						job.check.DurationMS = time.Since(started).Milliseconds()
+						continue
+					}
 					request, err := http.NewRequestWithContext(ctx, http.MethodGet, job.url, nil)
 					if err != nil {
 						continue

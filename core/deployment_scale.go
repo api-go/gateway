@@ -10,6 +10,7 @@ import (
 
 	"github.com/api-go/cast"
 	"github.com/api-go/discover"
+	"github.com/api-go/gateway/core/internal/health"
 )
 
 const (
@@ -279,6 +280,9 @@ func (m *Manager) deploymentHealthy(ctx context.Context, app deploymentApp, node
 		address, err := probe.healthAddress(node)
 		if err != nil {
 			continue
+		}
+		if app.HealthProtocol == "tcp" {
+			return health.TCP(ctx, address, 2*time.Second)
 		}
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 		if err != nil {

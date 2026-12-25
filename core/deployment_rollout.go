@@ -19,6 +19,7 @@ import (
 
 	"github.com/api-go/cast"
 	"github.com/api-go/file"
+	"github.com/api-go/gateway/core/internal/health"
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
 	"golang.org/x/crypto/ssh"
@@ -62,6 +63,18 @@ func (app deploymentApp) validate() error {
 			return errors.New("invalid or duplicate Docker port")
 		}
 		ports[port.Host] = true
+	}
+	switch app.HealthProtocol {
+	case "", "http":
+	case "tcp":
+		if app.HealthURL != "" {
+			return errors.New("TCP health checks use a port, not a URL")
+		}
+		if app.Replicas != 0 && app.HealthPort == 0 && len(app.Ports) == 0 {
+			return errors.New("TCP health checks require a health port or published port")
+		}
+	default:
+		return errors.New("invalid health protocol")
 	}
 	if app.Replicas != 0 && app.HealthPort == 0 && len(app.Ports) == 0 && app.HealthURL == "" && app.Service == "" {
 		return errors.New("deployment requires an instance health port")
@@ -328,7 +341,7 @@ func (m *Manager) scheduleDeployment(input deploymentPublishInput) error {
 }
 
 func (app deploymentApp) discoverHealth() bool {
-	return len(app.Ports) == 0 && app.HealthPort == 0 && app.Service != "" &&
+	return app.HealthProtocol != "tcp" && len(app.Ports) == 0 && app.HealthPort == 0 && app.Service != "" &&
 		(app.HealthURL == "" || strings.HasPrefix(app.HealthURL, "/") && !strings.HasPrefix(app.HealthURL, "//"))
 }
 
@@ -339,6 +352,12 @@ func (app deploymentApp) healthAddress(node deploymentNode) (string, error) {
 		port = app.Ports[0].Host
 	}
 	authority := net.JoinHostPort(host, cast.String(port))
+	if app.HealthProtocol == "tcp" {
+		if host == "" || port < 1 || port > 65535 {
+			return "", errors.New("invalid TCP health address")
+		}
+		return authority, nil
+	}
 	path := app.HealthURL
 	if path == "" {
 		path = "/healthz"
@@ -742,6 +761,12 @@ func (m *Manager) waitDeploymentHealth(ctx context.Context, app deploymentApp, n
 			var err error
 			endpoint, err = probe.healthAddress(node)
 			if err != nil {
+				continue
+			}
+			if app.HealthProtocol == "tcp" {
+				if health.TCP(ctx, endpoint, 3*time.Second) {
+					return "", nil
+				}
 				continue
 			}
 			request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

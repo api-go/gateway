@@ -184,6 +184,11 @@ func TestDeploymentAutoscalingSettings(t *testing.T) {
 		status int
 	}{
 		{"fixed replicas", map[string]any{}, http.StatusAccepted},
+		{"tcp health port", map[string]any{"healthProtocol": "tcp", "healthPort": 9000}, http.StatusAccepted},
+		{"tcp published port", map[string]any{"healthProtocol": "tcp", "ports": []map[string]int{{"host": 9000}}}, http.StatusAccepted},
+		{"tcp missing port", map[string]any{"healthProtocol": "tcp"}, http.StatusConflict},
+		{"tcp with URL", map[string]any{"healthProtocol": "tcp", "healthPort": 9000, "healthURL": "/healthz"}, http.StatusConflict},
+		{"unknown protocol", map[string]any{"healthProtocol": "udp", "healthPort": 9000}, http.StatusConflict},
 		{"explicit fixed replicas", map[string]any{"maxReplicas": 2, "concurrency": 0}, http.StatusAccepted},
 		{"custom startup and drain timeouts", map[string]any{"startTimeout": 120, "drainTimeout": 90}, http.StatusAccepted},
 		{"startup timeout out of range", map[string]any{"startTimeout": 301}, http.StatusConflict},

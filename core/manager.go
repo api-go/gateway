@@ -118,22 +118,13 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	if config.DataDir == "" {
 		config.DataDir = "data/gateway"
 	}
-	if config.ClientIP.Mode == "" {
-		config.ClientIP.Mode = "direct"
-	}
-	if err := server.SetClientIPPolicy(config.ClientIP); err != nil {
-		return nil, err
-	}
-	// Gateway is the public boundary; internal Service/Admin handlers use the
-	// Request-ID relay default, while this boundary always regenerates by default.
-	if config.ExternalAddress.Mode == "" && len(config.ExternalAddress.TrustedProxies) == 0 {
-		config.ExternalAddress.Mode = "direct"
-	}
+	config.ClientIP.Mode = ingressMode(config.ClientIP.Mode, config.ClientIP.TrustedProxies)
+	config.ExternalAddress.Mode = ingressMode(config.ExternalAddress.Mode, config.ExternalAddress.TrustedProxies)
 	adminResolver, err := gohttp.NewExternalAddressResolver(config.AdminExternalAddress)
 	if err != nil {
 		return nil, err
 	}
-	if err := server.SetExternalAddressPolicy(config.ExternalAddress); err != nil {
+	if err := server.EnableProxyProtocol(config.ClientIP, config.ExternalAddress); err != nil {
 		return nil, err
 	}
 	if err := file.Mkdir(config.DataDir); err != nil {
@@ -1051,4 +1042,18 @@ func hostAddedAt(record HostRecord, events []Event) time.Time {
 		}
 	}
 	return stamp
+}
+
+// Public ingress never uses Request-ID as proof of proxy identity.
+// Preserve explicit direct mode and let the policy compiler reject unknown modes.
+func ingressMode(mode string, proxies []string) string {
+	switch mode {
+	case "", "trusted", "legacy":
+		if len(proxies) == 0 {
+			return "direct"
+		}
+		return "trusted"
+	default:
+		return mode
+	}
 }

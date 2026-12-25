@@ -1,4 +1,18 @@
-# Gateway v1.5.39
+# Gateway v1.5.40
+
+## Deployment health checks
+
+Deployments support TCP health checks and still default to HTTP GET /healthz. Choose TCP in the deployment editor or set `healthProtocol: tcp`. Leave `healthURL` empty. Set `healthPort` or publish a port. The first host port is the fallback. The protocol has no instance ID for matching dynamic Discover ports.
+
+Gateway sends the first line. The service returns one of the next two lines. Each `\n` represents a single LF byte.
+
+```text
+PING\n
+PONG {"v":1,"service":"penreceiver","status":"ok"}\n
+PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
+```
+
+The PONG line must fit in 4096 bytes. The minimum response is `PONG\n`. The PONG token must be followed by whitespace or the line ending. Non-JSON payloads and JSON without status pass. An explicit status must be the string `"ok"`. Version and service name are optional and ignored. Rollout probes allow three seconds per attempt. Monitoring and scaling allow two seconds.
 
 The console uses a single api-go/ui navigation bar. Host and node lists scroll independently of their details. Monitoring keeps the time header in place as rows scroll. Select the lightbulb in the toolbar for check details and the legend.
 
@@ -8,7 +22,7 @@ Rolling releases preserve artifact file modification times. Files inherited by a
 
 The visible Services page subscribes to call topology over SSE and falls back to HTTP every five seconds when disconnected. The Services badge opens application alerts and failed call details.
 
-Service discovery uses Discover v1.5.27 and Service v1.5.62.
+Service discovery uses Discover v1.5.27 and Service v1.5.63.
 
 [中文文档](README.md)
 
@@ -108,7 +122,19 @@ gateway:
     Mode: direct
 ```
 
-All dependencies are released versions: Service v1.5.50, Discover v1.5.19, HTTP v1.5.16, API v1.5.20 and JS v1.5.17. No local replacements are required.
+## PROXY Protocol
+
+Business listeners accept PROXY Protocol v1/v2. Only TCP peers in ClientIP.TrustedProxies can supply a client address. An empty list ignores both the advertised address and client IP headers. Send the preamble before the TLS handshake. Replace the direct setting above with the following configuration to trust a proxy network.
+
+```yaml
+gateway:
+  ClientIP:
+    TrustedProxies: ["10.20.0.0/24"]
+```
+
+Omitting Mode selects trusted mode with a nonempty list. Explicit direct mode always uses the socket peer. A PROXY address takes precedence. UNKNOWN and LOCAL retain the peer address. Without a preamble, trusted peers supply X-Real-IP first and X-Forwarded-For if it is absent or empty. Edge proxies must overwrite or strip incoming X-Real-IP. Existing explicit Header settings still take precedence. ExternalAddress controls host and scheme separately.
+
+Gateway builds independently with Service v1.5.63.
 
 ## Management and program access
 
@@ -266,7 +292,7 @@ Redeploy applications built with a compatible api-go/service version to inject t
 
 Use `gateway import-topology --config=FILE < topology.json` to import display-only relations into the shared Gateway state.
 
-### Unreleased changes
+### Node alerts in v1.5.40
 
 Resource warnings, critical alerts and recoveries use the configured node name. If it differs from the original hostname, both appear. Custom channels receive the display name in event.domain and the unchanged node ID in event.hostID. Renaming preserves registration, discovery, deduplication and metric history.
 

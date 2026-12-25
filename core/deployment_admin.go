@@ -77,31 +77,32 @@ func (rule deploymentLogRule) normal() deploymentLogRule {
 }
 
 type deploymentApp struct {
-	LogAlert     deploymentLogRule
-	ID           string
-	Image        string
-	Tag          string
-	Command      []string
-	Nodes        []string
-	Ports        []deploymentPort
-	Mounts       []deploymentMount
-	Files        map[string]string
-	Replicas     int
-	MaxReplicas  int
-	Concurrency  int
-	CPUMilli     int
-	MemoryMiB    int
-	Pinned       bool
-	AutoRestart  bool
-	EnvTemplate  bool
-	HealthURL    string
-	HealthPort   int
-	StartTimeout int
-	DrainTimeout int
-	Callers      map[string]int
-	runtimeEnv   *safe.SafeBuf
-	Service      string
-	Revision     string
+	LogAlert       deploymentLogRule
+	ID             string
+	Image          string
+	Tag            string
+	Command        []string
+	Nodes          []string
+	Ports          []deploymentPort
+	Mounts         []deploymentMount
+	Files          map[string]string
+	Replicas       int
+	MaxReplicas    int
+	Concurrency    int
+	CPUMilli       int
+	MemoryMiB      int
+	Pinned         bool
+	AutoRestart    bool
+	EnvTemplate    bool
+	HealthProtocol string
+	HealthURL      string
+	HealthPort     int
+	StartTimeout   int
+	DrainTimeout   int
+	Callers        map[string]int
+	runtimeEnv     *safe.SafeBuf
+	Service        string
+	Revision       string
 }
 
 type deploymentRelease struct {

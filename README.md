@@ -1,4 +1,18 @@
-# Gateway v1.5.39
+# Gateway v1.5.40
+
+## 部署心跳
+
+应用部署支持 TCP 心跳，默认仍为 HTTP GET /healthz。在应用编辑器选择 TCP，或设置 `healthProtocol: tcp`。目标为部署节点的 `healthPort`，省略时使用首个发布端口的宿主机端口。TCP 模式留空 `healthURL`。协议不含实例 ID，需指定端口，不能通过 Discover 猜测动态端口。
+
+Gateway 发送第一行，服务返回后两行之一。示例中的 `\n` 表示一个 LF 字节。
+
+```text
+PING\n
+PONG {"v":1,"service":"penreceiver","status":"ok"}\n
+PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
+```
+
+发布、周期监控、扩缩容检查均要求单行不超过 4096 字节，以独立的 PONG 标记开头并以换行结束。最简响应为 `PONG\n`。PONG 后为非 JSON 文本或 JSON 中没有 status 时，按健康处理。若 JSON 明确包含 status，则只有字符串 `"ok"` 表示健康。忽略 v 和 service。单次发布探测最多 3 秒，其他探测最多 2 秒。
 
 管理台采用 api-go/ui 单行导航。Host 和节点列表与详情可分别滚动。监控矩阵的表头保持固定，点击工具栏灯泡查看检查规则和图例。
 
@@ -8,11 +22,11 @@
 
 可见的服务页通过 SSE 订阅调用拓扑，连接不可用时每 5 秒查询一次。服务角标可展开查看应用告警和失败调用，并跳转到对应详情。
 
-服务发现依赖使用 Discover v1.5.27 与 Service v1.5.62。
+服务发现依赖使用 Discover v1.5.27 与 Service v1.5.63。
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.39 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.62、Discover v1.5.27 和 Log v1.5.23。
+基于 `github.com/api-go/service` 的动态网关。v1.5.40 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.63、Discover v1.5.27 和 Log v1.5.23。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 
@@ -120,7 +134,7 @@ gateway:
 
 `AdminDisabled: true` 关闭后台监听；AdminListen 可覆盖地址或端口，包括 `127.0.0.1:81`。修改管理监听或开关后重启服务。独立管理监听使用 HTTP，可按需要经具有 HTTPS 的受控入口访问。低端口绑定要求取决于系统权限，无法绑定会报错，不会静默换端口。旧工作区的多账号数据不再用于登录，需要运行上述命令设置单一密码。
 
-发布版使用已发布的 Service v1.5.50 和 Discover v1.5.19，不含本地 replace；可在不保留相邻模块 checkout 的情况下独立编译。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
+PROXY Protocol 使用已发布的 Service v1.5.63，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
 
 ## 会话保持与节点同步
 
@@ -263,10 +277,11 @@ gateway:
     Mode: trusted
     TrustedProxies:
       - "10.20.0.0/24"
-    Header: "X-Forwarded-For"
 ```
 
-只有 TCP 对端落入可信网段时才读取头；X-Forwarded-For 从右往左跨越可信代理，遇到首个不可信或非法跳点停止。边缘代理必须正确追加/重建该头。也可指定 X-Real-IP/X-Client-IP；只有单地址头时，其真实性完全取决于可信对端。
+业务监听支持 PROXY Protocol v1/v2。仅信任 ClientIP.TrustedProxies 中的 TCP 对端，空名单忽略协议地址和客户端 IP 转发头。HTTP 和 HTTPS 可在同一业务端口混用带头和不带头的连接，HTTPS 的协议头位于 TLS 握手前。省略 Mode 时，有名单自动启用 trusted，显式 direct 始终使用 TCP 对端。匹配名单时优先使用协议地址，UNKNOWN 或 LOCAL 保留对端地址，无协议头时先读 X-Real-IP，缺失或为空时回退到 X-Forwarded-For。Host 和协议仍由 ExternalAddress 单独控制。
+
+只有 TCP 对端落入可信网段时才读取头；X-Forwarded-For 从右往左跨越可信代理，遇到首个不可信或非法跳点停止。边缘代理必须覆盖或清除外部传入的 X-Real-IP，并正确追加或重建转发链。已有 Header 配置继续按指定头解析。
 
 Service 的默认 legacy 模式保留内部兼容逻辑；其中请求 ID 是约定标记，并非代理身份认证。公网入口应使用 direct/trusted。Gateway 转发时重建客户端 IP 头，保留普通业务 Header 并去除 hop-by-hop Header。
 
@@ -458,7 +473,6 @@ The independent AdminHandler pins the HTTP result before dispatch. Login and sub
 
 Gateway self-proxy TLS termination works by default; a separate third-party frontend can use the existing internal relay contract or optionally configure its source. A direct HTTP IP:port management connection remains supported. Recreate Manager to change its management policy; business policy is restored on GatewayApp.Reload from the manager configuration.
 
-Release dependencies: HTTP v1.5.16, Discover v1.5.19 and Service v1.5.50; GOWORK=off without local replacements.
 
 ## 默认可用 / Zero-configuration default (v1.5.22)
 
@@ -534,7 +548,7 @@ Gateway 默认注入 api-go/log 的文件配置，路径为 `/logs/service.log`�
 
 使用 `gateway import-topology --config=FILE < topology.json` 可从外部资料导入展示关系。导入保留已有关系和授权，由共享部署状态提供拓扑数据。
 
-### 未发布变更
+### v1.5.40 节点告警
 
 节点资源预警、报警和恢复通知优先显示节点名称，名称与原始 hostname 不同时另列 hostname。自定义通道通过 event.domain 读取显示名称，event.hostID 仍为原节点 ID。改名不改变注册、发现、告警去重或指标历史。
 

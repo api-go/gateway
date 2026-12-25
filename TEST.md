@@ -1,6 +1,15 @@
 # Gateway 验证报告
 
-## 未发布变更验证
+## v1.5.40 发布验证（2026-12-25）
+
+- 使用已发布的 Service v1.5.63，无 replace。通过 `GOWORK=off go test -v ./...`、`GOWORK=off go test -bench=. ./...` 和 `GOWORK=off go test -race ./core/internal/health`。集群等条件测试按环境跳过。
+- BenchmarkACL/conditions 为 23.27 ns/op，16 B/op，1 alloc/op。管理端脚本通过 node --check。
+- 本地无 ai/tools/getExports，使用 `GOWORK=off go doc -all ./core` 与导出源码核对 Config 和 NewManager。
+
+- TestTCP 通过真实 TCP 连接检查 PING、纯 PONG、非 JSON、缺少状态时通过、显式异常状态及错误响应标记被拒绝、忽略版本和服务名、行长、换行及超时。TestDeploymentAutoscalingSettings 覆盖心跳协议和端口校验。
+
+- TestGatewayToDefaultServiceRelay 验证 Gateway 经两个默认 Service 续传解析后的 IP 及传入或自动生成的 Request-ID。
+- TestProxyProtocolIngress 使用真实 HTTP/TLS 连接验证 v1/v2、IPv6、UNKNOWN、LOCAL、长连接、空名单、IP/CIDR 匹配和转发头优先级。
 
 - TestResourceAlertNodeName 覆盖预警、报警、恢复、名称为空和名称与 hostname 相同的通知。
 - TestNodeAlertCounts 覆盖多指标告警、候选状态、节点改名及恢复。

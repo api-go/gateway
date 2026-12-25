@@ -16,7 +16,7 @@ require (
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.26
 	github.com/api-go/safe v1.5.6
-	github.com/api-go/service v1.5.62
+	github.com/api-go/service v1.5.63
 	github.com/api-go/shell v1.5.10
 	github.com/api-go/starter v1.5.18
 	github.com/api-go/task v1.5.18
@@ -64,6 +64,7 @@ require (
 	github.com/google/pprof v0.0.0-20250317173921-a4b03ec1a45e // indirect
 	github.com/json-iterator/go v0.0.0-20171115153421-f7279a603ede // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
+	github.com/pires/go-proxyproto v0.12.0 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/tdewolff/minify/v2 v2.24.17 // indirect
 	github.com/tdewolff/parse/v2 v2.8.16 // indirect
