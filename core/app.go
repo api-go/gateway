@@ -192,6 +192,12 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 	g.scheduler.Add("gateway-instance-monitor", "@every 60s", manager.runDeploymentInstanceMonitor,
 		task.Config{Policy: task.PolicySkip, Timeout: 50 * time.Second, SuppressSuccessLog: true})
 	g.scheduler.Start(context.Background(), logger)
+	if manager.rd == nil {
+		g.scheduler.Run("gateway-log-collector")
+		if g.deploymentPeer != nil {
+			g.scheduler.Run("gateway-deployment-rollout")
+		}
+	}
 	g.scheduler.Run("gateway-instance-monitor")
 	g.scheduler.Run("gateway-deployment-resources")
 	g.scheduler.Run("gateway-container-resources")

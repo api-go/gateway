@@ -1,4 +1,4 @@
-# Gateway v1.5.40
+# Gateway v1.5.41
 
 ## Deployment health checks
 
@@ -22,7 +22,7 @@ Rolling releases preserve artifact file modification times. Files inherited by a
 
 The visible Services page subscribes to call topology over SSE and falls back to HTTP every five seconds when disconnected. The Services badge opens application alerts and failed call details.
 
-Service discovery uses Discover v1.5.27 and Service v1.5.63.
+Service discovery uses Discover v1.5.27 and Service v1.5.64.
 
 [中文文档](README.md)
 
@@ -134,7 +134,7 @@ gateway:
 
 Omitting Mode selects trusted mode with a nonempty list. Explicit direct mode always uses the socket peer. A PROXY address takes precedence. UNKNOWN and LOCAL retain the peer address. Without a preamble, trusted peers supply X-Real-IP first and X-Forwarded-For if it is absent or empty. Edge proxies must overwrite or strip incoming X-Real-IP. Existing explicit Header settings still take precedence. ExternalAddress controls host and scheme separately.
 
-Gateway builds independently with Service v1.5.63.
+Gateway builds independently with Service v1.5.64.
 
 ## Management and program access
 
@@ -205,7 +205,7 @@ Established WebSocket tunnels and in-flight HTTP/SSE streams are not moved by ta
 
 Ingress supports RFC 8441 when the process starts with GODEBUG=http2xconnect=1 (required by Go/x/net). Upstream automatically prefers H2 for WSS, falling back only when ALPN/SETTINGS lack support. Plain WS stays on H1 unless H2C is explicitly configured. No WebSocketProxy.HTTP2 switch is required. HTTP rejections, certificate failures and timeouts do not trigger fallback. Independent Gorilla proxy dialers preserve their H1 network policy. Default proxy clients share H2 pools and bounded capability caches, without a shared cookie jar; Stop cleans idle default pools.
 
-Depends on published HTTP v1.5.14 and Service v1.5.48; standalone checks run with GOWORK=off. TLS measurements and raw results: http/testdata/websocket/20261022-tls-compare.md.
+Depends on published HTTP v1.5.19 and Service v1.5.64; standalone checks run with GOWORK=off. TLS measurements and raw results: http/testdata/websocket/20261022-tls-compare.md.
 
 ## External addressing / 外部地址（v1.5.22）
 
@@ -297,3 +297,9 @@ Use `gateway import-topology --config=FILE < topology.json` to import display-on
 Resource warnings, critical alerts and recoveries use the configured node name. If it differs from the original hostname, both appear. Custom channels receive the display name in event.domain and the unchanged node ID in event.hostID. Renaming preserves registration, discovery, deduplication and metric history.
 
 Red badges show active alerts in lists and navigation. Each confirmed node metric counts once until recovery. Counts refresh with operational status. Monitoring and the affected module can both show the same event.
+
+Local development supports a built-in gw-local node and image=process for trusted, foreground ZIP executables. Go parallelism and memory targets are advisory. This mode provides no container isolation.
+
+Use GET /api/v1/deployment/versions?packages=1 to list reusable full ZIP manifests.
+
+URL proxy rules (including private IP targets) omit Discover metadata by default. Enable discoverHeaders only for trusted destinations. Changing the target resets this option. Named services automatically relay metadata.

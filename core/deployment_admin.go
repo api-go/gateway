@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -161,6 +162,10 @@ func (m *Manager) loadDeployments() (deploymentState, string, error) {
 	}
 	if state.Nodes == nil {
 		state.Nodes = make(map[string]deploymentNode)
+	}
+	if m.rd == nil && (state.Nodes[processNodeID].ID == "" || state.Nodes[processNodeID].localProcess()) {
+		prev := state.Nodes[processNodeID]
+		state.Nodes[processNodeID] = deploymentNode{ID: processNodeID, Name: "本机 · 原生进程", Address: "127.0.0.1:0", Fingerprint: "local-process", CPU: runtime.NumCPU(), MemoryKiB: localMemoryKiB(), CPUPercent: prev.CPUPercent, MemoryPercent: prev.MemoryPercent}
 	}
 	if state.Apps == nil {
 		state.Apps = make(map[string]deploymentApp)
@@ -502,6 +507,9 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 	case r.Method == http.MethodDelete && r.URL.Path == "/api/deployment/nodes":
 		id := r.URL.Query().Get("id")
 		err = m.changeDeployments(func(state *deploymentState) error {
+			if state.Nodes[id].localProcess() {
+				return errors.New("built-in local node")
+			}
 			for _, release := range state.Releases {
 				if release.ScalePending != nil && release.ScalePending.ID == id {
 					return errors.New("a deployment is scheduled on the node")
@@ -534,7 +542,7 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 	case r.Method == http.MethodPut && r.URL.Path == "/api/deployment/nodes":
 		var node deploymentNode
 		node, err = deploymentInput[deploymentNode](w, r)
-		if err == nil && !deploymentNodeValid(node) {
+		if err == nil && (!deploymentNodeValid(node) || node.ID == processNodeID) {
 			err = errors.New("node requires a LAN SSH address and a valid SHA256 host fingerprint if supplied")
 		}
 		if err == nil {
@@ -753,6 +761,9 @@ func (m *Manager) checkDeploymentNode(ctx context.Context, id string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if node.localProcess() {
+		return nil
+	}
 	client, err := deploymentSSH(ctx, node, signer)
 	if err != nil {
 		return err

@@ -40,6 +40,9 @@ func (m *Manager) logCollectorRuntime(ctx context.Context, state deploymentState
 		result.Node = node.Name
 	}
 	result.Address = logCollectorURL(node)
+	if node.localProcess() {
+		result.Directory = m.localLogDir()
+	}
 	if settings.Owner == "" {
 		return result
 	}

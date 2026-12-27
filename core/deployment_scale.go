@@ -453,7 +453,7 @@ func chooseDeploymentCapacity(state deploymentState, release *deploymentRelease,
 	}
 	var candidates []deploymentNode
 	for id, node := range state.Nodes {
-		if healthy[node.Address] || retired[node.Address] || node.Fingerprint == "" ||
+		if node.localProcess() || healthy[node.Address] || retired[node.Address] || node.Fingerprint == "" ||
 			(len(allowed) > 0 && !allowed[id]) || !deploymentHasCapacity(state, app, node) {
 			continue
 		}

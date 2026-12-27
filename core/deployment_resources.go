@@ -132,6 +132,8 @@ func deploymentResourceSamples(raw string, prior deploymentResourceSnapshot, at 
 			continue
 		}
 		switch columns[0] {
+		case "load":
+			add("cpu", "CPU", cast.Float64(columns[1]), true, 0)
 		case "cpu":
 			if len(columns) != 3 {
 				continue
@@ -267,7 +269,12 @@ func (m *Manager) runDeploymentResources(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		raw, err := collectDeploymentResources(ctx, node, signer, deploymentResourceCommands)
+		var raw string
+		if node.localProcess() {
+			raw, err = localResourceData(ctx)
+		} else {
+			raw, err = collectDeploymentResources(ctx, node, signer, deploymentResourceCommands)
+		}
 		if err != nil {
 			prior.Error = "SSH 资源采集失败"
 			for i := range prior.Metrics {
@@ -400,7 +407,9 @@ func (m *Manager) handleDeploymentResources(w http.ResponseWriter, r *http.Reque
 			snapshot.Error = "资源数据暂不可读"
 		}
 		containerSnapshot, containerErr := m.readDeploymentResources("container:" + id)
-		if containerErr == nil {
+		if node.localProcess() {
+			snapshot.Containers = m.processMetrics(r.Context())
+		} else if containerErr == nil {
 			snapshot.Containers = containerSnapshot.Containers
 		}
 		nodes[id] = snapshot

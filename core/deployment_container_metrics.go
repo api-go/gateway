@@ -221,6 +221,13 @@ func (m *Manager) runDeploymentContainerResources(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if node.localProcess() {
+			e := m.saveDeploymentResources("container:"+id, deploymentResourceSnapshot{At: time.Now(), Containers: m.processMetrics(ctx)})
+			if first == nil {
+				first = e
+			}
+			continue
+		}
 		raw, err := collectDeploymentResources(ctx, node, signer, deploymentContainerCommands)
 		if err == nil {
 			err = m.saveDeploymentResources("container:"+id, deploymentResourceSnapshot{

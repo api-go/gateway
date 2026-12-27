@@ -6,7 +6,7 @@ const ruleKinds={
  limit:{title:'限流规则',items:()=>limits,render:renderLimits,form:renderLimitForm,create:()=>({id:newID(),enabled:true,requests:100,periodSeconds:60,scope:'node',mode:'enforce',missing:'shared',conditions:[],groupBy:[]})},
  affinity:{title:'会话保持规则',items:()=>affinityRules,render:renderAffinityRules,form:renderAffinityForm,create:()=>({id:newID(),path:'/*',methods:[],affinity:{mode:'auto',source:'header',name:'sessionid',missing:'balance',transform:'full',ttlSeconds:3600}})}
 };
-function routeSummary(rule){return `${rule.path} → ${rule.to}`}
+function routeSummary(rule){return `${rule.path} → ${rule.to}${rule.discoverHeaders?' · 传递治理信息':''}`}
 function affinitySummary(rule){const a=rule.affinity||{};return `${rule.path||'/*'} · ${(rule.methods||[]).join(', ')||'全部方法'} · ${({off:'不保持',auto:'自动保持',redis:'自动保持',hash:'哈希保持',manual:'手动映射'})[a.mode]||a.mode||'不保持'}`}
 function renderRuleList(kind,items,target,summary,include=()=>true){
  const rows=$(target);

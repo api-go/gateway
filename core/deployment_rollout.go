@@ -26,6 +26,9 @@ import (
 )
 
 func (app deploymentApp) validate() error {
+	if err := app.validateProcess(); err != nil {
+		return err
+	}
 	rule := app.LogAlert.normal()
 	if rule.Interval < 60 || rule.Interval > 3600 || rule.Interval%60 != 0 || rule.Errors < 1 || rule.Errors > 100000 || rule.Failures < 1 || rule.Failures > 20 || rule.Recoveries < 1 || rule.Recoveries > 20 {
 		return errors.New("invalid application log alert rule")
@@ -172,7 +175,10 @@ func (m *Manager) scheduleDeployment(input deploymentPublishInput) error {
 			count = len(ids)
 		}
 		if len(ids) == 0 && !app.Pinned {
-			for nodeID := range state.Nodes {
+			for nodeID, n := range state.Nodes {
+				if n.localProcess() {
+					continue
+				}
 				ids = append(ids, nodeID)
 			}
 			sort.Slice(ids, func(i, j int) bool {
@@ -219,6 +225,9 @@ func (m *Manager) scheduleDeployment(input deploymentPublishInput) error {
 				continue
 			}
 			seen[nodeID] = true
+			if node.localProcess() != (app.Image == "process") {
+				return errors.New("process applications require the local node, Docker applications require Docker nodes")
+			}
 			if !deploymentHasCapacity(*state, app, node) {
 				continue
 			}
@@ -800,6 +809,10 @@ func (m *Manager) waitDeploymentHealth(ctx context.Context, app deploymentApp, n
 }
 
 func (m *Manager) deploymentRemoveNode(ctx context.Context, signer ssh.Signer, app deploymentApp, node deploymentNode) error {
+	if node.localProcess() {
+		m.stopProcess(app.ID, "")
+		return nil
+	}
 	client, err := deploymentSSH(ctx, node, signer)
 	if err != nil {
 		return err
@@ -818,6 +831,10 @@ done`, "remove", cast.String(app.drainSeconds()), deploymentContainerName(app.ID
 // A newer explicit release may have acquired this node while the drain was
 // waiting. Match the revision and remove by container ID to protect its container.
 func (m *Manager) stopDrainedDeployment(ctx context.Context, signer ssh.Signer, app deploymentApp, node deploymentNode) error {
+	if node.localProcess() {
+		m.stopProcess(app.ID, app.Revision)
+		return nil
+	}
 	client, err := deploymentSSH(ctx, node, signer)
 	if err != nil {
 		return err

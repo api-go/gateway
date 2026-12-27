@@ -69,6 +69,7 @@ func (m *Manager) runDeploymentStep(ctx context.Context) error {
 	if state.Key == "" {
 		return nil
 	}
+	m.restoreProcesses(ctx, state)
 	ids := make([]string, 0, len(state.Releases))
 	for id, release := range state.Releases {
 		if !release.Done && release.Error == "" {
@@ -148,6 +149,13 @@ func (m *Manager) applyDeploymentStep(ctx context.Context, state deploymentState
 		return err
 	}
 	if release.Finished < len(release.Nodes) {
+		if n := &release.Nodes[release.Finished]; n.localProcess() {
+			if e := m.rolloutProcess(ctx, *release, n); e != nil {
+				return e
+			}
+			release.Finished++
+			return nil
+		}
 		app, err := m.deploymentRuntimeApp(*release)
 		if err != nil {
 			return err

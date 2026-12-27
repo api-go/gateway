@@ -101,3 +101,5 @@ main>header{flex-wrap:wrap}
 .log-viewer mark{background:#ffe39a;color:#302407;border-radius:2px}
 
 #app .badge:not(.good):not(.bad):not(.warn) {color:var(--ink)}
+
+.route-row .relay-option{grid-column:1/-1;font-size:12px}

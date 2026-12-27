@@ -152,7 +152,27 @@ func (m *Manager) assembleDeploymentVersion(v deploymentVersion) error {
 	if len(entries) != 0 {
 		return errors.New("archive includes files outside the deployment manifest")
 	}
-	return file.Move(tree, target)
+	if err := file.Move(tree, target); err != nil {
+		return err
+	}
+	if v.FullArchive {
+		v.Files = nil
+		raw, e := cast.ToJSONBytes(v)
+		if e != nil {
+			return e
+		}
+		dir := m.packageDir()
+		if e = file.Mkdir(dir); e != nil {
+			return e
+		}
+		sum := sha256.Sum256([]byte(strings.Join(v.Chunks, ":")))
+		tmp := filepath.Join(work, "manifest")
+		if e = file.WriteBytes(tmp, raw); e != nil {
+			return e
+		}
+		return file.Move(tmp, filepath.Join(dir, hex.EncodeToString(sum[:])))
+	}
+	return nil
 }
 
 func (m *Manager) deploymentArchive(work string, chunks []string) (map[string]*zip.File, func(), error) {
@@ -269,6 +289,26 @@ func writeDeploymentFile(name string, source io.Reader, entry deploymentFile) er
 
 func (m *Manager) handleDeploymentVersion(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && r.URL.Path == "/api/deployment/versions" {
+		if r.URL.Query().Get("packages") == "1" {
+			list := []deploymentVersion{}
+			entries, err := file.ReadDir(m.packageDir())
+			if err != nil && !os.IsNotExist(err) {
+				http.Error(w, "catalog unavailable", 500)
+				return
+			}
+			for _, entry := range entries {
+				b, e := file.ReadBytes(filepath.Join(m.packageDir(), entry.Name))
+				if e != nil {
+					continue
+				}
+				v, e := cast.FromJSON[deploymentVersion](b)
+				if e == nil && v.FullArchive && v.validate() == nil {
+					list = append(list, v)
+				}
+			}
+			writeJSON(w, 200, map[string]any{"packages": list})
+			return
+		}
 		m.handleDeploymentVersionStatus(w, r)
 		return
 	}
@@ -395,4 +435,8 @@ func (m *Manager) handleDeploymentVersionStatus(w http.ResponseWriter, r *http.R
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"replicas": replicas, "required": required, "ready": replicas >= required})
+}
+
+func (m *Manager) packageDir() string {
+	return filepath.Join(m.config.DataDir, "deployment", "packages")
 }

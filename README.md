@@ -1,4 +1,4 @@
-# Gateway v1.5.40
+# Gateway v1.5.41
 
 ## 部署心跳
 
@@ -22,11 +22,11 @@ PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
 
 可见的服务页通过 SSE 订阅调用拓扑，连接不可用时每 5 秒查询一次。服务角标可展开查看应用告警和失败调用，并跳转到对应详情。
 
-服务发现依赖使用 Discover v1.5.27 与 Service v1.5.63。
+服务发现依赖使用 Discover v1.5.27 与 Service v1.5.64。
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.40 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.63、Discover v1.5.27 和 Log v1.5.23。
+基于 `github.com/api-go/service` 的动态网关。v1.5.41 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.64、Discover v1.5.27 和 Log v1.5.23。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 
@@ -85,7 +85,7 @@ true 满足本项，false、异常、超时或非布尔返回值不构成放行�
 
 ## 启动
 
-`go.mod` 使用已发布 Service v1.5.48 与 HTTP v1.5.14 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
+`go.mod` 使用已发布 Service v1.5.64 与 HTTP v1.5.19 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
 
 同时依赖 HTTP v1.5.13、Discover v1.5.17 的统一 Open 接口，发现代理可透传握手 Cookie 和拒绝响应。WebSocket 超时/消息限制/压缩设置在 `service.yaml` 的 `WebSocketProxy` 下；默认握手与写入 30 秒，空闲和消息大小限制关闭，压缩关闭。私有 CA / mTLS 可通过 Service 的代理客户端或独立 Dialer 配置。
 
@@ -134,7 +134,7 @@ gateway:
 
 `AdminDisabled: true` 关闭后台监听；AdminListen 可覆盖地址或端口，包括 `127.0.0.1:81`。修改管理监听或开关后重启服务。独立管理监听使用 HTTP，可按需要经具有 HTTPS 的受控入口访问。低端口绑定要求取决于系统权限，无法绑定会报错，不会静默换端口。旧工作区的多账号数据不再用于登录，需要运行上述命令设置单一密码。
 
-PROXY Protocol 使用已发布的 Service v1.5.63，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
+PROXY Protocol 使用已发布的 Service v1.5.64，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
 
 ## 会话保持与节点同步
 
@@ -454,7 +454,7 @@ Hosts 与监控统一按添加时间升序；旧记录从保留的发布历史�
 
 Gateway 代理入口支持 RFC 8441；Go/x/net 的服务端声明仍需启动环境 `GODEBUG=http2xconnect=1`。上游默认自动选择：WSS 优先 H2，ALPN/SETTINGS 不支持时兼容 H1；普通 WS 直接 H1，显式注入 NewClientH2C 可使用 H2C。认证拒绝、证书错误、超时等不触发协议降级。不再增加 WebSocketProxy.HTTP2 配置。Service 默认代理客户端共享连接池与有界能力缓存，Cookie Jar 关闭；Stop 清理其空闲池。显式 SetProxyWebSocketDialer 保持 H1 网络策略。
 
-依赖已发布 HTTP v1.5.14 与 Service v1.5.48，独立发布验证使用 GOWORK=off。TLS 对照方法与原始数据见 http/testdata/websocket/20261022-tls-compare.md。
+依赖已发布 HTTP v1.5.19 与 Service v1.5.64，独立发布验证使用 GOWORK=off。TLS 对照方法与原始数据见 http/testdata/websocket/20261022-tls-compare.md。
 
 ## External addressing / 外部地址（v1.5.22）
 
@@ -553,3 +553,15 @@ Gateway 默认注入 api-go/log 的文件配置，路径为 `/logs/service.log`�
 节点资源预警、报警和恢复通知优先显示节点名称，名称与原始 hostname 不同时另列 hostname。自定义通道通过 event.domain 读取显示名称，event.hostID 仍为原节点 ID。改名不改变注册、发现、告警去重或指标历史。
 
 管理台列表和顶部导航以红色数字显示当前告警。节点按已确认的异常指标计数，候选状态不计入，恢复后在下一次状态刷新时清除。各模块独立汇总，同一事件可能同时出现在监控及所属模块。
+
+### 单机原生进程
+
+单机后台内置节点 gw-local，无需 SSH 注册。仅可信管理员可以发布本机可执行文件，它会取得 Gateway 运行用户的文件和网络访问权限。不要在不信任代码发布者的环境中使用。Redis 集群和 Docker 自动选址不使用此节点。
+
+按现有 v1 ZIP 上传流程创建版本。应用使用 image=process、nodes=["gw-local"]、pinned=true、replicas=1、maxReplicas=1，command 示例如 ["./server","serve"]。可执行文件在 ZIP 根目录且具有执行位，服务前台运行。监听端口使用 host 字段，container 留空。files 中只支持 process.env，每行 KEY=value，不放密钥。工作目录固定为 DataDir/processes/<应用标识>，用于配置和持久化数据。日志中心可选本机，监听回环 18182。
+
+CPUMilli 向上取整为 GOMAXPROCS，MemoryMiB 设置 GOMEMLIMIT。二者是 Go 运行时并行度和内存软目标，不提供 CPU 时间配额、进程 RSS 上限或文件系统隔离。其他运行时可能忽略它们。关闭管理器时停止子进程，下次启动恢复已发布实例。适合单机开发，严格资源隔离请使用原 Docker 部署。
+
+服务部署可复用完整 ZIP。GET /api/v1/deployment/versions?packages=1 返回可选分片清单。
+
+URL 代理（包括内网 IP）默认过滤 Discover 治理头。仅对可信目标勾选“传递服务治理信息”（discoverHeaders）。编辑目标时需重新确认。服务名自动传递治理信息。

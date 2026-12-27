@@ -1,13 +1,6 @@
 package gateway_test
 
 import (
-	"github.com/api-go/cast"
-	"github.com/api-go/file"
-	"github.com/api-go/gateway/core"
-	"github.com/api-go/log"
-	"github.com/api-go/redis"
-	"github.com/api-go/safe"
-	"github.com/api-go/service"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -19,6 +12,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/api-go/cast"
+	"github.com/api-go/file"
+	"github.com/api-go/gateway/core"
+	"github.com/api-go/log"
+	"github.com/api-go/redis"
+	"github.com/api-go/safe"
+	"github.com/api-go/service"
 	"io"
 	"math/big"
 	"net/http"
@@ -756,7 +756,12 @@ func TestProxyPreservesPublicHostAndProtocol(t *testing.T) {
 	}))
 	defer upstream.Close()
 	host := baseHost()
-	host.Proxies = []service.ProxyRule{{Path: "/*", To: upstream.URL + "/"}}
+	rule, err := cast.FromJSON[service.ProxyRule]([]byte(`{"path":"/*","discoverHeaders":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.To = upstream.URL + "/"
+	host.Proxies = []service.ProxyRule{rule}
 	savePublish(t, m, host, 0)
 	for _, scheme := range []string{"http", "https"} {
 		t.Run(scheme, func(t *testing.T) {

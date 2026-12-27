@@ -92,6 +92,20 @@ func TestDeploymentDeltaReconstructsCompleteVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 		put("/api/deployment/versions", body, http.StatusCreated)
+		if tag == "v1" {
+			manifest, _ := cast.ToJSONBytes(map[string]any{"app": "worker", "tag": "a", "chunks": []string{chunk}, "fullArchive": true})
+			put("/api/deployment/versions", manifest, http.StatusCreated)
+			req := httptest.NewRequest("GET", "http://example.com/api/deployment/versions?packages=1", nil)
+			req.AddCookie(cookie)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			catalog, e := cast.FromJSON[struct{ Packages []struct{ Chunks []string } }](rec.Body.Bytes())
+			if e != nil || rec.Code != 200 || len(catalog.Packages) != 1 || catalog.Packages[0].Chunks[0] != chunk {
+				t.Fatal(rec.Body.String())
+			}
+			reuse, _ := cast.ToJSONBytes(map[string]any{"app": "worker2", "tag": "b", "chunks": catalog.Packages[0].Chunks, "fullArchive": true})
+			put("/api/deployment/versions", reuse, http.StatusCreated)
+		}
 	}
 	upload("v1", "", map[string]string{"binary": "old", "keep": "unchanged", "remove": "obsolete"},
 		manifestFile("binary", "old"), manifestFile("keep", "unchanged"), manifestFile("remove", "obsolete"))

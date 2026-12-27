@@ -298,8 +298,9 @@ function selectDockerNode(id){
     button.setAttribute('aria-current',String(active));
   }
   for(const panel of $('deploymentNodes').children)panel.hidden=panel.dataset.node!==id;
+  if(node?.fingerprint==='local-process')for(const id of ['deleteNode','renameNode','checkNode'])$(id).disabled=true;
   $('nodeFacts').innerHTML=node?
-    '<code class="text-body">'+esc(node.address)+'</code>'+
+    '<code class="text-body">'+esc(node.fingerprint==='local-process'?'本机进程 · 无需 SSH':node.address)+'</code>'+
     (node.cpu?'<span class="text-body-secondary">'+esc(node.cpu)+' 核 · '+(node.memoryKiB/1048576).toFixed(1)+' GiB</span>':''):
     '暂无节点，使用安装节点命令接入。';
   displayNodeView(nodeView);
@@ -845,7 +846,13 @@ function updateDeploymentHealthFields() {
   $('deploymentHealth').placeholder = tcp ? 'PING / PONG' : '/healthz';
 }
 
+$('deploymentImage').addEventListener('input',()=>{
+ const local=deploymentField('Image')==='process';
+ $('processHint').hidden=!local;
+ if(local){$('deploymentTargets').value='gw-local';renderDeploymentTargetChoices(['gw-local'])}
+});
 function openDeploymentApp(app = {}) {
+  $('processHint').hidden=app.image!=='process';
   deploymentEditing = app.id || '';
   const values = {
     AppID: app.id, Image: app.image, Tag: app.tag, Replicas: app.replicas ?? 1,
@@ -922,7 +929,11 @@ $('deploymentOpenArtifact').onclick = () => {
   dialog.dataset.app = deploymentField('AppID');
   $('deploymentArtifactTitle').textContent = '上传代码包 · ' + dialog.dataset.app;
   $('deploymentArtifactTag').value = deploymentField('Tag');
-  $('deploymentArtifactFile').value = '';
+  const picker=$('deploymentPackage'), upload=$('deploymentArtifactFile');
+  picker.replaceChildren(new Option('上传新 ZIP',''));
+  upload.value=''; upload.disabled=false;
+  picker.onchange=()=>{upload.disabled=!!picker.value;if(picker.value)$('deploymentArtifactTag').value=JSON.parse(picker.value).tag};
+  api('deployment/versions?packages=1').then(data=>{for(const v of data.packages)picker.add(new Option(v.app+' / '+v.tag+' · '+v.chunks[0].slice(0,10),JSON.stringify(v)))}).catch(()=>{$('deploymentArtifactStatus').textContent='包列表不可用，仍可上传'});
   $('deploymentArtifactStatus').textContent = '';
   dialog.showModal();
 };
@@ -1065,6 +1076,7 @@ $('deploymentAppForm').onsubmit = event => {
         failures:Number(deploymentField('LogFailures')),recoveries:Number(deploymentField('LogRecoveries'))},
       autoRestart: true, pinned: selectedNodes.length === 1 && Boolean(previous?.mounts?.some(mount=>!mount.readOnly)),
     };
+    if(app.image==='process'){app.pinned=true;app.nodes=['gw-local'];app.service='';app.envTemplate=false;delete app.files['env.yaml']}
     const button = $('deploymentPublish');
     button.disabled = true;
     $('deploymentAppError').textContent = '';
@@ -1091,11 +1103,12 @@ $('deploymentArtifactForm').onsubmit = event => {
     const file = $('deploymentArtifactFile').files[0];
     const progress = $('deploymentArtifactStatus');
     const partSize = 5 * 1024 * 1024;
-    if (!file?.size || file.size > 8 * 1024 * 1024 * 1024) throw Error('请选择不超过 8 GiB 的 ZIP 文件');
-    const chunks = [];
+    const selected=JSON.parse($('deploymentPackage').value||'null');
+    if (!selected && (!file?.size || file.size > 8 * 1024 * 1024 * 1024)) throw Error('请选择不超过 8 GiB 的 ZIP 文件');
+    const chunks = selected?.chunks || [];
     submit.disabled = true;
     try {
-      for (let offset = 0; offset < file.size; offset += partSize) {
+      for (let offset = 0; !selected && offset < file.size; offset += partSize) {
         const blob = file.slice(offset, offset + partSize);
         const response = await fetch('/api/deployment/chunks/', {
           method: 'PUT',

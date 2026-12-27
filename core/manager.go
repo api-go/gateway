@@ -40,6 +40,8 @@ type activeHosts struct {
 	adminPortACL map[string]*ACL
 }
 type Manager struct {
+	processes                     processSet
+	localLogs                     localCollector
 	deploymentKeyMu               sync.Mutex
 	deploymentLocalKey            string
 	deploymentAdminAddr           string
@@ -897,6 +899,8 @@ func (m *Manager) Nodes() []NodeStatus {
 	return nodes
 }
 func (m *Manager) Close() {
+	m.processes.close()
+	m.localLogs.close()
 	m.stopAffinitySync()
 	m.keyMu.Lock()
 	defer m.keyMu.Unlock()

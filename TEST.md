@@ -1,5 +1,12 @@
 # Gateway 验证报告
 
+## v1.5.41 发布验证（2026-12-27）
+
+- 使用 Service v1.5.64，GOWORK=off，无 replace。全量测试、基准和管理端 JavaScript 语法检查通过。外部集群场景依赖独立环境。
+- 单机覆盖默认节点、进程部署、指标、日志、重启恢复与跨应用复用完整 ZIP。TestProxyPreservesPublicHostAndProtocol 验证可信规则的域名和协议传递。
+- BenchmarkACL/conditions 17.54 ns/op，16 B/op，1 alloc/op。BenchmarkAPIKeyRead 38907 ns/op。
+- getExports 不可用，使用 go doc -all ./core 和导出源码核对。
+
 ## v1.5.40 发布验证（2026-12-25）
 
 - 使用已发布的 Service v1.5.63，无 replace。通过 `GOWORK=off go test -v ./...`、`GOWORK=off go test -bench=. ./...` 和 `GOWORK=off go test -race ./core/internal/health`。集群等条件测试按环境跳过。

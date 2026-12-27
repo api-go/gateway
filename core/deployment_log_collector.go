@@ -125,6 +125,25 @@ func (m *Manager) reconcileLogCollector(ctx context.Context, state deploymentSta
 	if !ok {
 		return errors.New("log collector owner unavailable")
 	}
+	if node.localProcess() {
+		if value.Policy.Node != "" {
+			if value.Owner != value.Policy.Node {
+				return errors.New("stop collector before moving")
+			}
+
+			return m.startLocalLogs(value)
+		}
+		m.localLogs.Lock()
+		m.localLogs.stop()
+		m.localLogs.Unlock()
+		return m.changeLogCollector(m.deploymentLeaseID, func(latest *deploymentLogCollector) error {
+			if latest.Owner != value.Owner || latest.Policy.Node != "" {
+				return errDeploymentStateConflict
+			}
+			latest.Owner = ""
+			return nil
+		})
+	}
 	name := fmt.Sprintf("gateway-log-collector-%x", sha256.Sum256([]byte(m.config.Prefix)))[:30]
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()

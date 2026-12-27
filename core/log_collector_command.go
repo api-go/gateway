@@ -23,6 +23,15 @@ func runLogCollectorCommand() error {
 	address := os.Getenv("LOG_COLLECTOR_LISTEN")
 	dir := os.Getenv("LOG_COLLECTOR_DIRECTORY")
 	write, read := os.Getenv("LOG_COLLECTOR_TOKEN"), os.Getenv("LOG_COLLECTOR_READ_TOKEN")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	policy, err := cast.FromJSON[collector.IndexPolicy]([]byte(os.Getenv("LOG_COLLECTOR_INDEX")))
+	if err != nil && os.Getenv("LOG_COLLECTOR_INDEX") != "" {
+		return errors.New("invalid collector index settings")
+	}
+	return serveCollector(ctx, address, dir, write, read, policy)
+}
+func serveCollector(ctx context.Context, address, dir, write, read string, policy collector.IndexPolicy) error {
 	if address == "" || dir == "" || write == "" || read == "" || write == read {
 		return errors.New("collector listener, directory, and distinct write/read tokens are required")
 	}
@@ -39,12 +48,7 @@ func runLogCollectorCommand() error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	policy, err := cast.FromJSON[collector.IndexPolicy]([]byte(os.Getenv("LOG_COLLECTOR_INDEX")))
-	if err != nil && os.Getenv("LOG_COLLECTOR_INDEX") != "" {
-		return errors.New("invalid collector index settings")
-	}
+	defer listener.Close()
 	index := collector.NewDailyIndex(dir, policy)
 	handler.Index = index
 	indexCtx, stopIndex := context.WithCancel(ctx)
