@@ -624,3 +624,16 @@ BenchmarkPublishedHostQuota-16        	  178820	      6771 ns/op	    3870 B/op	 
 BenchmarkMonitorCheck-16              	     201	   6028870 ns/op
 BenchmarkHostTrashListing-16          	    4196	    285520 ns/op	  138306 B/op	    2820 allocs/op
 ```
+
+使用隔离 Redis 和默认负载运行 TestAffinityRandomGatewayLVS、TestAffinityReliability、TestGradualAffinityShardCluster 和 TestRedisOutageRetainsTrafficAndRecovers。验证新节点加入、快照、主节点退出和恢复，不设置 AffinityAdvertise。
+
+本地多进程回归使用本地 HTTP 连接池修复，四项均通过。24 组 LVS 和 10 组 SHARD HTTP 结果累计报告 452000 次请求、0 次请求错误。整机 TIME_WAIT 每秒采样，起始 73，最高 2989，结束 163。整机数值可能包含其他进程，不是容量保证。
+
+### v1.5.42
+
+GOWORK=off 下执行 go test -v ./... 与 go test -bench=. ./... 通过。使用 go doc 与导出源码交叉核对 API（getExports 不可用）。darwin/arm64 基准节选如下。
+
+    BenchmarkACLScope/directory-16        	88379886	        11.43 ns/op	      16 B/op	       1 allocs/op
+    BenchmarkACLScope/script-16           	  771962	      1374 ns/op	    3038 B/op	      44 allocs/op
+    BenchmarkACL/none-16                  	1000000000	         0.3794 ns/op	       0 B/op	       0 allocs/op
+    BenchmarkACL/conditions-16            	63204606	        18.79 ns/op	      16 B/op	       1 allocs/op

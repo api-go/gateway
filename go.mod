@@ -10,7 +10,7 @@ require (
 	github.com/api-go/discover v1.5.27
 	github.com/api-go/encoding v1.5.9
 	github.com/api-go/file v1.5.11
-	github.com/api-go/http v1.5.19
+	github.com/api-go/http v1.5.20
 	github.com/api-go/js v1.5.20
 	github.com/api-go/log v1.5.23
 	github.com/api-go/rand v1.5.5

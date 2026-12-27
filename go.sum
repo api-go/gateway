@@ -16,8 +16,8 @@ github.com/api-go/encoding v1.5.9 h1:+1zXrpshjIEiPWcUqwePl9uVgNnmft5D4iKXtXzlzXs
 github.com/api-go/encoding v1.5.9/go.mod h1:tDSZH+v56WxqedZ5fStvkPHE0OeoU+D4PMPUcHCYu4Q=
 github.com/api-go/file v1.5.11 h1:7/1dmv0pOAvxCHgfKzh78ZeLs7xRIZ0Y75MlF+9Q46s=
 github.com/api-go/file v1.5.11/go.mod h1:ynv5z2C4gHjoj9SkR5jbzd4LsBrS8o2QtoApaDur0Ik=
-github.com/api-go/http v1.5.19 h1:yXqmnm15UPamdwxnrWaxa7sVTqce4lvVNjPRJ4lJsL0=
-github.com/api-go/http v1.5.19/go.mod h1:j9/yqWer/ww5M0+e3dsPHAn0b3hKcohEyMe4gEjjQPA=
+github.com/api-go/http v1.5.20 h1:PRXweS43ikJSl1l19ulrADSJiaDhcfrqq34oY43XPME=
+github.com/api-go/http v1.5.20/go.mod h1:kRwz7U+1hvJPEfezHsy1xAC+tU5hyv3EYhfVX6iqqfk=
 github.com/api-go/id v1.5.10 h1:ybdxlQ1V2mZyPnQriNqUEdUX3BwUfez++bOULmqD9IE=
 github.com/api-go/id v1.5.10/go.mod h1:d5zxWnpHvG57ljKgTvKDZHLlPJ0c/OMafJqB0EHZAzU=
 github.com/api-go/js v1.5.20 h1:hphckLn0uuE7PXh9um6JiFRCjF7917+kBaTfhdQ15Z0=

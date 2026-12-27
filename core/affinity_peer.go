@@ -36,9 +36,21 @@ func (m *Manager) affinityAdvertise(address net.Addr) string {
 		host = m.clusterSourceAddress()
 	}
 	ip := net.ParseIP(host)
-	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+	if ip == nil || ip.IsUnspecified() {
 		return ""
 	}
+	// A loopback-only registry can coordinate local processes over the
+	// authenticated internal H2C listener. Never advertise a loopback admin URL.
+	if ip.IsLoopback() {
+		if !internal || m.rd == nil || m.rd.Config == nil {
+			return ""
+		}
+		registry, _, err := net.SplitHostPort(m.rd.Config.Host)
+		if err != nil || !(net.ParseIP(registry).IsLoopback() || strings.EqualFold(registry, "localhost")) {
+			return ""
+		}
+	}
+
 	if internal {
 		return "h2c://" + net.JoinHostPort(host, port)
 	}

@@ -1,4 +1,4 @@
-# Gateway v1.5.41
+# Gateway v1.5.42
 
 ## Deployment health checks
 
@@ -303,3 +303,5 @@ Local development supports a built-in gw-local node and image=process for truste
 Use GET /api/v1/deployment/versions?packages=1 to list reusable full ZIP manifests.
 
 URL proxy rules (including private IP targets) omit Discover metadata by default. Enable discoverHeaders only for trusted destinations. Changing the target resets this option. Named services automatically relay metadata.
+
+Automatic affinity advertisement accepts a loopback internal H2C listener with a loopback Redis registry. The admin listener and remote registries remain excluded.

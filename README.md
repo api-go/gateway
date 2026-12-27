@@ -1,4 +1,4 @@
-# Gateway v1.5.41
+# Gateway v1.5.42
 
 ## 部署心跳
 
@@ -26,7 +26,7 @@ PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.41 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.64、Discover v1.5.27 和 Log v1.5.23。
+基于 `github.com/api-go/service` 的动态网关。v1.5.42 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.64、Discover v1.5.27 和 Log v1.5.23。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 
@@ -565,3 +565,5 @@ CPUMilli 向上取整为 GOMAXPROCS，MemoryMiB 设置 GOMEMLIMIT。二者是 Go
 服务部署可复用完整 ZIP。GET /api/v1/deployment/versions?packages=1 返回可选分片清单。
 
 URL 代理（包括内网 IP）默认过滤 Discover 治理头。仅对可信目标勾选“传递服务治理信息”（discoverHeaders）。编辑目标时需重新确认。服务名自动传递治理信息。
+
+内部 H2C 监听与 Redis 注册地址均为回环时，允许本机多进程自动同步亲和快照。管理地址与远程注册场景继续拒绝自动发布回环地址。
