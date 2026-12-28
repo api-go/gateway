@@ -7,7 +7,7 @@ require (
 	github.com/api-go/cast v1.5.9
 	github.com/api-go/config v1.5.10
 	github.com/api-go/crypto v1.5.11
-	github.com/api-go/discover v1.5.27
+	github.com/api-go/discover v1.5.28
 	github.com/api-go/encoding v1.5.9
 	github.com/api-go/file v1.5.11
 	github.com/api-go/http v1.5.20
@@ -16,7 +16,7 @@ require (
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.26
 	github.com/api-go/safe v1.5.6
-	github.com/api-go/service v1.5.64
+	github.com/api-go/service v1.5.65
 	github.com/api-go/shell v1.5.10
 	github.com/api-go/starter v1.5.18
 	github.com/api-go/task v1.5.18

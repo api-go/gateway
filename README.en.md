@@ -1,4 +1,6 @@
-# Gateway v1.5.42
+# Gateway v1.5.43
+
+When proxying by application name over HTTP/1.1 or h2c, anonymous requests no longer inherit another user’s cookies. No route changes are required.
 
 ## Deployment health checks
 
