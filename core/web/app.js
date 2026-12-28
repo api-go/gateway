@@ -14,13 +14,17 @@ function alertCount(group,id){
  const value=alertCounts[group]?.[id];
  let count=Number.isInteger(value)?value:0;
  if(group==='deployment'){
-  const service=deploymentItems.find(item=>item.id===id)?.service;
-  count+=deploymentCalls.edges.filter(edge=>(edge.to===id||edge.to===service)&&deploymentCallLevel(edge)==='error').length;
+  count+=deploymentFailures(id).length;
  }
  return count;
 }
+function deploymentFailures(id){
+ const service=deploymentItems.find(item=>item.id===id)?.service;
+ return deploymentCalls.edges.filter(edge=>(!id||edge.to===id||edge.to===service)&&deploymentCallLevel(edge)==='error');
+}
 function alertBadge(group,id){
  const count=alertCount(group,id);
+ if(group==='deployment') return '<button type="button" class="badge rounded-pill text-bg-danger flex-shrink-0" aria-label="查看 '+esc(id)+' 的运行告警" data-alert-group="deployment" data-alert-id="'+esc(id)+'"'+(count?'':' hidden')+'>'+(count||'')+'</button>';
  return '<span class="badge rounded-pill text-bg-danger ms-1 flex-shrink-0" data-alert-group="'+group+'" data-alert-id="'+esc(id)+'"'+(count?'':' hidden')+'>'+(count||'')+'</span>';
 }
 function refreshListAlerts(){

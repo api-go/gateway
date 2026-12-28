@@ -1,4 +1,6 @@
-# Gateway v1.5.43
+# Gateway v1.5.44
+
+服务拓扑和列表中的红色数字可打开当前告警，查看探测失败原因、调用详情和错误日志。上次发布失败单独展示，可查看时间、节点、错误和版本历史，不计入实时告警。缺少独立探测时不借用同名服务的在线数判断失败发布的健康状态。调用统计中的 `canceled` 不改变线路健康。
 
 按应用名转发 HTTP/1.1 和 h2c 请求时，匿名请求不会带上其他用户的 Cookie。无需修改路由配置。
 
@@ -28,7 +30,7 @@ PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.42 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.64、Discover v1.5.27 和 Log v1.5.23。
+基于 `github.com/api-go/service` 的动态网关。v1.5.44 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.65、Discover v1.5.29 和 Log v1.5.24。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 

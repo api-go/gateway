@@ -199,9 +199,6 @@ func (m *Manager) handleOperationalStatus(w http.ResponseWriter, r *http.Request
 			alerts["logs"]++
 			deploymentAlerts[id] = append(deploymentAlerts[id], "应用日志错误达到告警阈值")
 		}
-		if reason := state.Releases[id].Error; reason != "" {
-			deploymentAlerts[id] = append(deploymentAlerts[id], reason)
-		}
 		if n := len(deploymentAlerts[id]); n > 0 {
 			counts["deployment"][id] = n
 			alerts["deployment"] += n
@@ -233,7 +230,22 @@ func (m *Manager) handleOperationalStatus(w http.ResponseWriter, r *http.Request
 				if failed := counts["instances"][id]; failed > 0 {
 					counts["deployment"][id] += failed
 					alerts["deployment"] += failed
-					deploymentAlerts[id] = append(deploymentAlerts[id], "实例健康检查异常")
+					for _, check := range health.Checks {
+						if check.OK {
+							continue
+						}
+						reason := check.Error
+						if check.Status != 0 {
+							reason = fmt.Sprintf("HTTP %d", check.Status)
+						}
+						if reason == "" {
+							reason = "未收到有效响应"
+						}
+						deploymentAlerts[id] = append(deploymentAlerts[id], fmt.Sprintf("实例探测失败 · %s · %s · %d ms", strings.TrimSpace(check.InstanceID+" "+check.Address), reason, check.DurationMS))
+					}
+					if missing := health.Expected - len(health.Checks); missing > 0 {
+						deploymentAlerts[id] = append(deploymentAlerts[id], fmt.Sprintf("%d 个预期实例缺少探测结果", missing))
+					}
 				}
 			}
 		}

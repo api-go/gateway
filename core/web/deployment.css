@@ -423,3 +423,12 @@ html,body {height:100%;overflow:hidden}
 #nodeContainers td:first-child {overflow-wrap:anywhere;min-width:10rem;max-width:24rem}
 #nodeContainers td:not(:first-child) {white-space:nowrap}
 dialog .table-scroll {max-height:52dvh}
+.deployment-card-top{flex-wrap:wrap}
+.deployment-card-top strong{min-width:4em;flex:1}
+.deployment-count[data-health=unknown]{background:#e9edf2;color:#525c68}
+#deploymentCards .deployment-history-badge{order:1}
+:is(#deploymentCards,#deploymentApps) :is([data-alert-group="deployment"],.deployment-history-badge){position:relative;z-index:2;cursor:pointer;padding:.2rem .4rem;min-width:1.5rem;min-height:1.5rem}
+:is(#deploymentCards,#deploymentApps) .deployment-history-badge{background:#fff3cd;color:#764600;border:1px solid #ebcd87;border-radius:.4rem;font-size:.75rem;white-space:nowrap}
+#deploymentAlertsResults section+section{margin-top:1rem;padding-top:1rem;border-top:1px solid #d6e2ef}
+#deploymentAlertsResults pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#deploymentAlertsResults li,#deploymentVersions td{overflow-wrap:anywhere}

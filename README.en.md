@@ -1,4 +1,6 @@
-# Gateway v1.5.43
+# Gateway v1.5.44
+
+In the service graph and list, select a red count to inspect current probe failures, calls and error logs. The latest failed release has a separate history button with its time, nodes and error. It does not count as a live alert. A failed deployment without probe data does not inherit a shared service’s online count. The `canceled` count leaves call health unchanged.
 
 When proxying by application name over HTTP/1.1 or h2c, anonymous requests no longer inherit another user’s cookies. No route changes are required.
 

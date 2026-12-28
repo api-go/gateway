@@ -181,7 +181,7 @@ func (m *Manager) reconcileLogCollector(ctx context.Context, state deploymentSta
 		return err
 	}
 	zone, zoneFile := gatewayLogTimezone()
-	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte("daily-index-v18-call-topology-detail\n"+zone+"\n"+address+"\n"+collectorStorageDirectory+"\n"+value.Secret+"\n"+indexPolicy)))
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte("daily-index-v19-call-cancellation\n"+zone+"\n"+address+"\n"+collectorStorageDirectory+"\n"+value.Secret+"\n"+indexPolicy)))
 	status, err := collectDeploymentResources(ctx, node, signer,
 		"docker container inspect --format '{{.State.Running}} {{index .Config.Labels \"gateway.collector\"}}' "+deploymentQuote(name)+" 2>/dev/null || true")
 	if err != nil || strings.TrimSpace(status) == "true "+fingerprint {

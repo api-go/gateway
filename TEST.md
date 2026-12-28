@@ -1,5 +1,11 @@
 # Gateway 验证报告
 
+## v1.5.44 发布验证（2026-12-28）
+
+- 覆盖历史发布错误与实时告警隔离。Chromium 使用模拟数据验证图形和列表中的告警点击、多条详情、发布记录与错误日志筛选。依赖 Log v1.5.24、Discover v1.5.29。
+- GOWORK=off 下全量测试和基准测试通过。BenchmarkACL/conditions 为 18.76 ns/op。需要外部集群配置的用例按默认条件跳过。
+- getExports 不可用，使用 GOWORK=off go doc -all ./core 与导出源码交叉核对。
+
 ## v1.5.43 发布验证（2026-12-28）
 
 - 使用正式依赖 Discover v1.5.28 和 Service v1.5.65。GATEWAY_REDIS_INTEGRATION=1 下 TestGatewayDiscoverCookieIsolation 经真实路由覆盖 HTTP/1.1、h2c、登录、匿名和显式 Cookie，连续三轮和专项竞态检测通过。默认套件按环境跳过集群等条件用例。

@@ -41,6 +41,7 @@ type deploymentInstanceCheck struct {
 	Status     int
 	DurationMS int64
 	OK         bool
+	Error      string
 }
 
 type deploymentInstanceRound struct {
@@ -137,6 +138,9 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 			i := 0
 			for address, target := range urls {
 				checks[i].Address = address
+				if target == "" {
+					checks[i].Error = "实例离线或探测地址不可用"
+				}
 				if target != "" {
 					job := probe{url: target, check: &checks[i], tcp: app.HealthProtocol == "tcp"}
 					probes = append(probes, job)
@@ -171,18 +175,27 @@ func (m *Manager) checkDeploymentInstances(ctx context.Context, endpointsOnly bo
 					if job.tcp {
 						started := time.Now()
 						job.check.OK = health.TCP(ctx, job.url, 2*time.Second)
+						if !job.check.OK {
+							job.check.Error = "TCP 连接失败"
+						}
 						job.check.DurationMS = time.Since(started).Milliseconds()
 						continue
 					}
 					request, err := http.NewRequestWithContext(ctx, http.MethodGet, job.url, nil)
 					if err != nil {
+						job.check.Error = "探测地址无效"
 						continue
 					}
 					request.Header.Set("X-Gateway-Instance-Probe", "1")
 					started := time.Now()
 					response, err := client.Do(request)
 					job.check.DurationMS = time.Since(started).Milliseconds()
-					if err == nil {
+					if err != nil {
+						job.check.Error = "HTTP 连接失败"
+						if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+							job.check.Error = "HTTP 探测超时"
+						}
+					} else {
 						_ = response.Body.Close()
 						job.check.InstanceID = response.Header.Get("X-Gateway-Instance")
 						job.check.Status = response.StatusCode

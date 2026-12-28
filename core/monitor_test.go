@@ -614,3 +614,21 @@ func TestNodeAlertCounts(t *testing.T) {
 	write("resource-cloud", `{"metrics":[{"level":""}]}`)
 	check(0)
 }
+
+func TestFailedReleaseIsNotLiveAlert(t *testing.T) {
+	m, _, config := manager(t)
+	h := m.AdminHandler()
+	cookie, csrf := login(t, h, "admin", "gateway-test-password")
+	if err := file.Write(filepath.Join(config.DataDir, "deployment", "config.json"), `{"apps":{"demo":{"id":"demo"}},"releases":{"demo":{"error":"old heartbeat timeout","app":{"id":"demo"}}}}`); err != nil {
+		t.Fatal(err)
+	}
+	res := adminRequest(t, h, "/api/operational-status", nil, cookie, csrf)
+	status, err := cast.FromJSON[struct {
+		Alerts           map[string]int
+		AlertCounts      map[string]map[string]int
+		DeploymentAlerts map[string][]string
+	}](res.Body.Bytes())
+	if res.Code != 200 || err != nil || status.Alerts == nil || status.Alerts["deployment"] != 0 || status.AlertCounts["deployment"]["demo"] != 0 || len(status.DeploymentAlerts["demo"]) != 0 {
+		t.Fatal(res.Body.String())
+	}
+}

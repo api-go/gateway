@@ -51,8 +51,8 @@ function deploymentCallDetails(title, edges, item) {
   }).join('') + '</ul></section>' : '';
   $('deploymentCallResults').innerHTML = probeDetails + (deploymentCalls.unavailable ? '<p>暂时无法读取调用统计。</p>' : '') +
     (deploymentCalls.partial ? '<p>采样未覆盖整个窗口，计数为已观察到的下限。</p>' : '') +
-    (edges.map(([from,to,edge]) => '<section class="deployment-call-result"><h3>' + esc(from+' → '+to) + ' <span class="badge '+({healthy:'good',warning:'warn',error:'bad'}[deploymentCallLevel(edge)] || '')+'">'+({healthy:'正常',warning:'已恢复',error:'失败',unknown:'无调用'}[deploymentCallLevel(edge)])+'</span></h3><p>' +
-      (edge ? '最近 5 分钟 <span class="badge good">成功 '+edge.success+'</span> <span class="badge '+(edge.failed ? 'bad' : '')+'">失败 '+edge.failed+'</span>'+' · 最近 30 秒 '+(edge.requestsPerSecond || 0).toFixed(1)+' 请求/秒' : '暂无调用记录') +
+    (edges.map(([from,to,edge]) => '<section class="deployment-call-result"><h3>' + esc(from+' → '+to) + ' <span class="badge '+({healthy:'good',warning:'warn',error:'bad'}[deploymentCallLevel(edge)] || '')+'">'+({healthy:'正常',warning:'已恢复',error:'失败',unknown:'暂无有效结果'}[deploymentCallLevel(edge)])+'</span></h3><p>' +
+      (edge ? '最近 5 分钟 <span class="badge good">成功 '+edge.success+'</span> <span class="badge '+(edge.failed ? 'bad' : '')+'">失败 '+edge.failed+'</span> <span class="badge">取消 '+(edge.canceled || 0)+'</span>'+' · 最近 30 秒 '+(edge.requestsPerSecond || 0).toFixed(1)+' 请求/秒' : '暂无调用记录') +
       '</p>' + (edge?.lastFailure && deploymentCallLevel(edge) !== 'healthy' && !deploymentVisibleFailures(edge).length ? '<p>最近一次失败于 '+esc(new Date(edge.lastFailure*1000).toLocaleString())+'，详情未留存。 <button type="button" class="log-field-link" data-log-app="'+esc(from)+'" data-time="'+esc(edge.lastFailure)+'">查看附近日志</button></p>' : '') + deploymentVisibleFailures(edge).map(failure => '<p class="deployment-call-failure"><time>' + esc(new Date(failure.time*1000).toLocaleString()) +
       '</time> · ' + esc([failure.status || '', failure.path, failure.error].filter(Boolean).join(' · ')) +
       ((failure.traceID || failure.traceId) ? '<br>Trace ID <button type="button" class="log-field-link" data-trace="' + esc(failure.traceID || failure.traceId) + '" data-time="' + esc(failure.time) + '"><code>' + esc(failure.traceID || failure.traceId) + '</code></button>' : '') + '</p>').join('') + '</section>').join('') ||
@@ -73,11 +73,59 @@ function deploymentCallDetails(title, edges, item) {
   if (!dialog.open) dialog.showModal();
 }
 
+let deploymentAlertScope = '';
+
+function deploymentBadges(item) {
+  const history = item.release?.error ? '<button type="button" class="deployment-history-badge" data-history-id="' +
+    esc(item.id) + '" aria-label="查看 ' + esc(item.id) + ' 上次发布失败详情">发布失败</button>' : '';
+  return alertBadge('deployment',item.id) + history;
+}
+
+function showDeploymentAlerts(id = '') {
+  deploymentAlertScope = id;
+  renderDeploymentAlerts();
+  $('deploymentAlertsDialog').showModal();
+}
+
+function deploymentAlertSummary(id, failures) {
+  const item = deploymentItems.find(entry => entry.id === id);
+  const release = item?.release;
+  const reasons = deploymentAlertDetails[id] || [];
+  const collector = id === 'log-collector' && deploymentCollectorUnavailable;
+  const count = alertCount('deployment',id);
+  const entries = reasons.map(reason => '<li>' + esc(reason) + '</li>');
+  if (collector) entries.push('<li><button data-alert-collector>日志采集器无法连接</button></li>');
+  for (const edge of failures) {
+    const detail = edge.lastFailureDetail;
+    entries.push('<li><button data-alert-from="' + esc(edge.from) + '" data-alert-to="' + esc(edge.to) + '">' +
+      esc(edge.from + ' → ' + edge.to) + '</button> ' +
+      esc([detail?.status,detail?.path,detail?.error].filter(Boolean).join(' · ')) + '</li>');
+  }
+  const logs = item?.app && count ? '<button data-error-logs="' + esc(id) + '">查看错误日志</button>' : '';
+  const nodes = (release?.nodes || []).map(node => node.name || node.id).join('、');
+  const history = release?.error ? '<section><h3>上次发布失败</h3><p>' +
+    esc([release.started,nodes,release.app?.tag].filter(Boolean).join(' · ')) +
+    '</p><pre>' + esc(release.error) + '</pre><button data-versions="' + esc(id) + '">查看发布记录</button></section>' : '';
+  return '<section><h3>当前运行告警 · ' + count + '</h3>' +
+    (entries.length ? '<ul>' + entries.join('') + '</ul>' : '<p>暂无运行告警</p>') +
+    (item?.app && !item.health ? '<p class="muted">暂无该应用的实例探测结果</p>' : '') + logs + '</section>' + history;
+}
+
+for (const container of [$('deploymentCards'),$('deploymentApps')]) {
+  container.addEventListener('click',event => {
+    const button = event.target.closest('[data-alert-group="deployment"],[data-history-id]');
+    if (!button) return;
+    event.stopPropagation();
+    showDeploymentAlerts(button.dataset.alertId || button.dataset.historyId);
+  });
+}
+
 function renderDeploymentAlerts() {
-  const failures = deploymentCalls.edges.filter(edge => deploymentCallLevel(edge) === 'error');
+  const failures = deploymentFailures(deploymentAlertScope);
+  $('deploymentAlertsTitle').textContent = deploymentAlertScope ? deploymentAlertScope + ' · 服务详情' : '服务告警明细';
   const applications = Object.entries(deploymentAlertDetails).sort(([a], [b]) => a.localeCompare(b));
   const results = $('deploymentAlertsResults');
-  const markup = '<p>' + deploymentOperationalAlerts + ' 项服务告警、' + failures.length + ' 条失败调用</p>' +
+  const markup = deploymentAlertScope ? deploymentAlertSummary(deploymentAlertScope,failures) : '<p>' + deploymentOperationalAlerts + ' 项服务告警、' + failures.length + ' 条失败调用</p>' +
     (applications.length || deploymentCollectorUnavailable ? '<ul>' + applications.map(([id, reasons]) =>
       '<li><button type="button" data-alert-app="' + esc(id) + '">' + esc(id) + '</button> · ' + esc(reasons.join('；')) + '</li>'
     ).join('') + (deploymentCollectorUnavailable ? '<li><button type="button" data-alert-collector>日志采集器</button> · 连接不可用</li>' : '') + '</ul>' : '') +
@@ -102,6 +150,28 @@ $('deploymentAlertsResults').onclick = event => {
   const edge = deploymentCalls.edges.find(entry => entry.from === alertFrom && entry.to === alertTo);
   $('deploymentAlertsDialog').close();
   run(async () => {
+    if (button.dataset.versions) {
+      const item = deploymentItems.find(entry => entry.id === button.dataset.versions);
+      if (!item?.app) throw Error('应用已不可用');
+      openDeploymentItem(item);
+      $('deploymentHistory').open = true;
+      $('deploymentHistory').scrollIntoView({block:'nearest'});
+      return;
+    }
+    if (button.dataset.errorLogs) {
+      applicationLogTimeApp = button.dataset.errorLogs;
+      logFieldFilter = null;
+      applicationLogTraceTime = 0;
+      $('logCollectorDate').value = '';
+      $('logCollectorSearch').value = '';
+      $('logCollectorTail').checked = false;
+      logCollectorLevel = 'error';
+      $('logCollectorLevels').querySelectorAll('[data-log-level]').forEach(option =>
+        option.setAttribute('aria-pressed',String(option.dataset.logLevel === logCollectorLevel)));
+      updateLogFieldFilter();
+      await navigatePage('logs');
+      return;
+    }
     if (button.hasAttribute('data-alert-collector')) {
       await navigatePage('logs');
       $('openLogCollectorSettings').click();
@@ -111,7 +181,7 @@ $('deploymentAlertsResults').onclick = event => {
     if (alertApp) {
       const item = deploymentItems.find(entry => entry.id === alertApp);
       if (!item) throw Error('应用已不可用');
-      openDeploymentItem(item);
+      showDeploymentAlerts(alertApp);
     } else if (edge) {
       deploymentMode = 'graph';
       $('deploymentSearch').value = '';
@@ -123,10 +193,7 @@ $('deploymentAlertsResults').onclick = event => {
   });
 };
 
-document.querySelector('[data-nav-alert="deployment"]').onclick = () => {
-  renderDeploymentAlerts();
-  $('deploymentAlertsDialog').showModal();
-};
+document.querySelector('[data-nav-alert="deployment"]').onclick = () => showDeploymentAlerts();
 
 function deploymentCallFor(items, caller, called) {
   const source = items.find(item => item.id === caller);
@@ -246,7 +313,7 @@ async function showDeployment() {
     const health = snapshot?.revision === release?.app?.revision ? snapshot : null;
     return {
       id: app.id, label: app.id, service, app, release, instances, health, history: [],
-      count: Object.hasOwn(discover, service) ? instances.filter(node => node.alive).length :
+      count: release?.error && !health ? '—' : Object.hasOwn(discover, service) ? instances.filter(node => node.alive).length :
         app.service ? 0 : (release?.finished || 0),
     };
   });
@@ -396,8 +463,8 @@ function deploymentHealthStatus(item) {
 function deploymentStatus(item) {
   if(item.system)return {running:'运行中',starting:'启动中',unavailable:'不可用'}[item.system.state] || '';
   if (!item.app) return '';
-  if (item.release?.error) return '发布异常';
-  if (item.release && !item.release.done) return '发布中';
+  if (item.release?.error && !item.health) return '暂无探测结果';
+  if (item.release && !item.release.done && !item.release.error) return '发布中';
   if (!item.release) return '草稿';
   const health=deploymentHealthStatus(item);
   if (health) {
@@ -470,9 +537,9 @@ function renderDeploymentView() {
       '<article class="deployment-card" data-col="' + column + '" data-card="' + esc(item.id) + '" data-muted="' + !deploymentRelated(item,connections) +
       '" data-selected="' + (deploymentFocus===item.id) + '" data-call-level="' + callLevel + '"><button type="button" class="deployment-card-hit" aria-label="查看 ' +
       esc(item.label) + ' 的调用关系" aria-pressed="' + (deploymentFocus===item.id) + '" data-focus="' + esc(item.id) +
-      '"></button><div class="deployment-card-top"><strong>' + esc(item.label) + '</strong>' + alertBadge('deployment',item.id) + '<span class="deployment-count" data-offline="' +
-      !item.count + '" data-health="' + (health?.level || '') + '" title="' +
-      (health ? '探测通过 '+health.healthy+'/'+health.expected : '在线实例') + '">' + (health?.healthy ?? item.count) + '</span></div><div class="deployment-card-foot">' +
+      '"></button><div class="deployment-card-top"><strong>' + esc(item.label) + '</strong>' + deploymentBadges(item) + '<span class="deployment-count" data-offline="' +
+      !item.count + '" data-health="' + (health?.level || (item.count==='—' ? 'unknown' : '')) + '" title="' +
+      (health ? '探测通过 '+health.healthy+'/'+health.expected : item.count==='—' ? '暂无探测结果' : '在线实例') + '">' + (health?.healthy ?? item.count) + '</span></div><div class="deployment-card-foot">' +
       deploymentDots(item) + '<button class="deployment-card-action' + (item.app?' primary':'') +
       '" type="button" data-item="' + esc(item.id) + '">' + (item.app||item.system?'编辑':'查看') + '</button></div></article>';
     }));
@@ -488,7 +555,7 @@ function renderDeploymentView() {
     requestAnimationFrame(() => drawDeploymentEdges(items));
   } else {
     $('deploymentApps').innerHTML = items.map(item =>
-      '<tr><td>' + esc(item.label) + alertBadge('deployment',item.id) + '</td><td>' + item.count + '</td><td>' + deploymentDots(item) +
+      '<tr><td>' + esc(item.label) + deploymentBadges(item) + '</td><td>' + item.count + '</td><td>' + deploymentDots(item) +
       '</td><td>' + esc(deploymentStatus(item)) + '</td><td><button class="' + (item.app ? 'primary' : '') + '" type="button" data-item="' +
       esc(item.id) + '">' + (item.app || item.system ? '编辑' : '查看') + '</button></td></tr>').join('');
   }
@@ -960,7 +1027,7 @@ function renderDeploymentVersions(id) {
     const started = version.started && version.started.slice(0,4)!=='0001' ? new Date(version.started).toLocaleString() : '—';
     const status = version.error ? '失败' : version.done ? '已发布' : '发布中';
     return '<tr><td>' + esc(version.tag || version.image || version.revision) + '</td><td>' +
-      esc(started) + '</td><td>' + status + '</td><td>' +
+      esc(started) + '</td><td>' + status + (version.error ? '<br>' + esc(version.error) : '') + '</td><td>' +
       (index && version.done && version.revision ? '<button type="button" data-rollback="' + esc(version.revision) + '">回滚</button>' : '—') +
       '</td></tr>';
   }).join('') : '<tr><td colspan="4">暂无版本</td></tr>';
