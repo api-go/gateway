@@ -373,7 +373,7 @@ func (m *Manager) handleDeploymentResources(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	state, _, err := m.loadDeployments()
+	state, _, err := m.deploymentOverview()
 	if err != nil {
 		http.Error(w, "resource state unavailable", 503)
 		return

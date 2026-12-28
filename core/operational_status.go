@@ -153,7 +153,7 @@ func (m *Manager) handleOperationalStatus(w http.ResponseWriter, r *http.Request
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	state, _, err := m.loadDeployments()
+	state, _, err := m.deploymentOverview()
 	if err != nil {
 		http.Error(w, "status unavailable", 503)
 		return

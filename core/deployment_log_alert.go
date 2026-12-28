@@ -41,7 +41,7 @@ func (m *Manager) refreshLogApplications(w http.ResponseWriter) {
 func (m *Manager) recentApplicationLogs(w http.ResponseWriter, r *http.Request, key *APIKey) {
 	q := r.URL.Query()
 	app := q.Get("app")
-	state, _, err := m.loadDeployments()
+	state, _, err := m.deploymentOverview()
 	value, _, settingsErr := m.loadLogCollector()
 	if err != nil || settingsErr != nil {
 		http.Error(w, "collector settings unavailable", 503)
@@ -120,7 +120,7 @@ func (m *Manager) recentApplicationLogs(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "log collector unavailable", 503)
 		return
 	}
-	writeJSON(w, 200, result)
+	writeAdminView(w, r, result)
 }
 
 func (m *Manager) forwardApplicationLogTail(w http.ResponseWriter, r *http.Request, c collector.Client, filters url.Values) {
@@ -279,7 +279,7 @@ func (m *Manager) applicationLogAlertActive(id string, app deploymentApp) bool {
 
 func (m *Manager) handleCallTopology(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
-	state, _, err := m.loadDeployments()
+	state, _, err := m.deploymentOverview()
 	settings, _, settingsErr := m.loadLogCollector()
 	if err != nil || settingsErr != nil {
 		http.Error(w, "collector settings unavailable", http.StatusServiceUnavailable)
@@ -311,9 +311,8 @@ func (m *Manager) handleCallTopology(w http.ResponseWriter, r *http.Request) {
 		forwardCollectorStream(w, response)
 		return
 	}
-	end := time.Now().Unix() + 1
 	collectorStarted := time.Now()
-	result, err := client.CallTopology(r.Context(), apps, end-300, end)
+	result, err := client.LatestTopology(r.Context(), apps)
 	w.Header().Set("Server-Timing", "setup;dur="+cast.String(collectorStarted.Sub(started).Milliseconds())+", collector;dur="+cast.String(time.Since(collectorStarted).Milliseconds()))
 	if err != nil {
 		http.Error(w, "call statistics unavailable", http.StatusServiceUnavailable)

@@ -1,13 +1,16 @@
 package gateway
 
 import (
+	"fmt"
 	"github.com/api-go/cast"
 	"github.com/api-go/log"
 	"github.com/api-go/redis"
-	"fmt"
+	driver "github.com/gomodule/redigo/redis"
 	"net"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 type RegistryNode struct {
@@ -66,6 +69,53 @@ func (m *Manager) RegistryServices() ([]RegisteredService, error) {
 	return entries, nil
 }
 
+// Cache only display reads. Routing, health checks and rollout always read live state.
+type registryViewCache struct {
+	sync.Mutex
+	expires  time.Time
+	services []RegisteredService
+}
+
+func (m *Manager) registryView() ([]RegisteredService, error) {
+	c := &m.registryCache
+	c.Lock()
+	defer c.Unlock()
+	if time.Now().Before(c.expires) {
+		return c.services, nil
+	}
+	entries, err := m.RegistryServices()
+	if err == nil {
+		c.services = entries
+		c.expires = time.Now().Add(time.Second)
+	}
+	return entries, err
+}
+
+// Drain each bounded pipeline before starting another one on the connection.
+func registryBatch(conn driver.Conn, command string, keys []string, consume func(int, any) error) error {
+	for start := 0; start < len(keys); start += 128 {
+		end := min(start+128, len(keys))
+		for _, key := range keys[start:end] {
+			if err := conn.Send(command, key); err != nil {
+				return err
+			}
+		}
+		if err := conn.Flush(); err != nil {
+			return err
+		}
+		for i := start; i < end; i++ {
+			reply, err := conn.Receive()
+			if err != nil {
+				return err
+			}
+			if err = consume(i, reply); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // ReadRegistryServices enumerates the native Discover Redis schema, including expired hash members.
 func ReadRegistryServices(rd *redis.Redis) ([]RegisteredService, error) {
 	if rd == nil {
@@ -78,39 +128,62 @@ func ReadRegistryServices(rd *redis.Redis) ([]RegisteredService, error) {
 	if len(keys) > 10000 {
 		return nil, fmt.Errorf("registry exceeds 10000 keys")
 	}
+	conn, err := rd.GetConnection()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	var hashes []string
+	if err = registryBatch(conn, "TYPE", keys, func(i int, reply any) error {
+		kind, err := driver.String(reply, nil)
+		if kind == "hash" {
+			hashes = append(hashes, keys[i])
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	result := []RegisteredService{}
-	for _, name := range keys {
-		kind := rd.Do("TYPE", name)
-		if kind.Error != nil {
-			return nil, kind.Error
+	if err = registryBatch(conn, "HGETALL", hashes, func(i int, reply any) error {
+		values, err := driver.StringMap(reply, nil)
+		if err != nil {
+			return err
 		}
-		if kind.String() != "hash" {
-			continue
-		}
-		members := rd.Do("HGETALL", name)
-		if members.Error != nil {
-			return nil, members.Error
-		}
-		values := members.StringMap()
 		if len(values) > 1000 {
-			return nil, fmt.Errorf("registry node limit exceeded")
+			return fmt.Errorf("registry node limit exceeded")
 		}
-		entry := RegisteredService{Name: name, Nodes: []RegistryNode{}}
+		entry := RegisteredService{Name: hashes[i]}
 		for address, weight := range values {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil || host == "" || cast.Int(port) <= 0 || cast.Int(port) > 65535 || cast.Int(weight) <= 0 {
 				continue
 			}
-			ttl := rd.Do("TTL", name+"_"+address)
-			if ttl.Error != nil {
-				return nil, ttl.Error
-			}
-			entry.Nodes = append(entry.Nodes, RegistryNode{Address: address, Weight: cast.Int(weight), Alive: ttl.Int() >= -1, HeartbeatSeconds: ttl.Int()})
+			entry.Nodes = append(entry.Nodes, RegistryNode{Address: address, Weight: cast.Int(weight)})
 		}
 		if len(entry.Nodes) > 0 {
 			sort.Slice(entry.Nodes, func(i, j int) bool { return entry.Nodes[i].Address < entry.Nodes[j].Address })
 			result = append(result, entry)
 		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	var heartbeats []string
+	var nodes []*RegistryNode
+	for _, entry := range result {
+		for i := range entry.Nodes {
+			node := &entry.Nodes[i]
+			heartbeats = append(heartbeats, entry.Name+"_"+node.Address)
+			nodes = append(nodes, node)
+		}
+	}
+	if err = registryBatch(conn, "TTL", heartbeats, func(i int, reply any) error {
+		ttl, err := driver.Int(reply, nil)
+		nodes[i].Alive = ttl >= -1
+		nodes[i].HeartbeatSeconds = ttl
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
 	return result, nil

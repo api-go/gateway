@@ -1,4 +1,8 @@
-# Gateway v1.5.44
+# Gateway v1.5.45
+
+在服务编辑弹窗将最少实例数设为 0，最多实例数会同步归零。保存并发布、等待实例停止后，可在左下角删除服务。删除会同时清除发布记录。调用 DELETE /api/v1/deployment/apps 时传入 id 和当前 revision，遇到版本冲突请刷新。
+
+GET /api/v1/deployment 支持 view=cards、nodes、history 和 edit（需 id），省略 view 保留完整响应。GET /api/v1/hosts?view=names 仅返回名称。
 
 服务拓扑和列表中的红色数字可打开当前告警，查看探测失败原因、调用详情和错误日志。上次发布失败单独展示，可查看时间、节点、错误和版本历史，不计入实时告警。缺少独立探测时不借用同名服务的在线数判断失败发布的健康状态。调用统计中的 `canceled` 不改变线路健康。
 
@@ -26,11 +30,11 @@ PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
 
 可见的服务页通过 SSE 订阅调用拓扑，连接不可用时每 5 秒查询一次。服务角标可展开查看应用告警和失败调用，并跳转到对应详情。
 
-服务发现依赖使用 Discover v1.5.27 与 Service v1.5.64。
+服务发现依赖使用 Discover v1.5.29 与 Service v1.5.65。
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.44 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.65、Discover v1.5.29 和 Log v1.5.24。
+基于 `github.com/api-go/service` 的动态网关。v1.5.45 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.65、Discover v1.5.29 和 Log v1.5.25。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 
@@ -89,7 +93,7 @@ true 满足本项，false、异常、超时或非布尔返回值不构成放行�
 
 ## 启动
 
-`go.mod` 使用已发布 Service v1.5.64 与 HTTP v1.5.19 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
+`go.mod` 使用已发布 Service v1.5.65 与 HTTP v1.5.20 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
 
 同时依赖 HTTP v1.5.13、Discover v1.5.17 的统一 Open 接口，发现代理可透传握手 Cookie 和拒绝响应。WebSocket 超时/消息限制/压缩设置在 `service.yaml` 的 `WebSocketProxy` 下；默认握手与写入 30 秒，空闲和消息大小限制关闭，压缩关闭。私有 CA / mTLS 可通过 Service 的代理客户端或独立 Dialer 配置。
 
@@ -138,7 +142,7 @@ gateway:
 
 `AdminDisabled: true` 关闭后台监听；AdminListen 可覆盖地址或端口，包括 `127.0.0.1:81`。修改管理监听或开关后重启服务。独立管理监听使用 HTTP，可按需要经具有 HTTPS 的受控入口访问。低端口绑定要求取决于系统权限，无法绑定会报错，不会静默换端口。旧工作区的多账号数据不再用于登录，需要运行上述命令设置单一密码。
 
-PROXY Protocol 使用已发布的 Service v1.5.64，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
+PROXY Protocol 使用已发布的 Service v1.5.65，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
 
 ## 会话保持与节点同步
 
@@ -458,7 +462,7 @@ Hosts 与监控统一按添加时间升序；旧记录从保留的发布历史�
 
 Gateway 代理入口支持 RFC 8441；Go/x/net 的服务端声明仍需启动环境 `GODEBUG=http2xconnect=1`。上游默认自动选择：WSS 优先 H2，ALPN/SETTINGS 不支持时兼容 H1；普通 WS 直接 H1，显式注入 NewClientH2C 可使用 H2C。认证拒绝、证书错误、超时等不触发协议降级。不再增加 WebSocketProxy.HTTP2 配置。Service 默认代理客户端共享连接池与有界能力缓存，Cookie Jar 关闭；Stop 清理其空闲池。显式 SetProxyWebSocketDialer 保持 H1 网络策略。
 
-依赖已发布 HTTP v1.5.19 与 Service v1.5.64，独立发布验证使用 GOWORK=off。TLS 对照方法与原始数据见 http/testdata/websocket/20261022-tls-compare.md。
+依赖已发布 HTTP v1.5.20 与 Service v1.5.65，独立发布验证使用 GOWORK=off。TLS 对照方法与原始数据见 http/testdata/websocket/20261022-tls-compare.md。
 
 ## External addressing / 外部地址（v1.5.22）
 

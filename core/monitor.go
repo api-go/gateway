@@ -744,7 +744,7 @@ func (m *Manager) handleMonitor(w http.ResponseWriter, r *http.Request, allowsHo
 			http.Error(w, "monitor store unavailable", 503)
 			return
 		}
-		writeJSON(w, 200, rows)
+		writeAdminView(w, r, rows)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/monitor-status") {

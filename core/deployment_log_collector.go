@@ -181,7 +181,7 @@ func (m *Manager) reconcileLogCollector(ctx context.Context, state deploymentSta
 		return err
 	}
 	zone, zoneFile := gatewayLogTimezone()
-	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte("daily-index-v19-call-cancellation\n"+zone+"\n"+address+"\n"+collectorStorageDirectory+"\n"+value.Secret+"\n"+indexPolicy)))
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte("daily-index-v20-live-topology\n"+zone+"\n"+address+"\n"+collectorStorageDirectory+"\n"+value.Secret+"\n"+indexPolicy)))
 	status, err := collectDeploymentResources(ctx, node, signer,
 		"docker container inspect --format '{{.State.Running}} {{index .Config.Labels \"gateway.collector\"}}' "+deploymentQuote(name)+" 2>/dev/null || true")
 	if err != nil || strings.TrimSpace(status) == "true "+fingerprint {
@@ -250,7 +250,7 @@ func (m *Manager) handleLogCollector(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && (r.URL.Path == "/api/log-collector/topology" || r.URL.Path == "/api/log-collector/topology-stream"):
 		m.handleCallTopology(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/log-collector":
-		state, _, err := m.loadDeployments()
+		state, _, err := m.deploymentOverview()
 		if err != nil {
 			http.Error(w, "collector configuration unavailable", 503)
 			return

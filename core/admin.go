@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -149,6 +150,9 @@ func (m *Manager) AdminHandler() http.Handler {
 			http.Error(writer, "access denied", http.StatusForbidden)
 			return
 		}
+		if !strings.HasPrefix(request.URL.Path, "/api/") && serveAdminAsset(writer, request) {
+			return
+		}
 		if strings.HasPrefix(request.URL.Path, deploymentInstallRoute) || strings.HasPrefix(request.URL.Path, deploymentEnrollmentRoute) {
 			m.handleDeploymentInstall(writer, request)
 			return
@@ -269,8 +273,23 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 		}
 		if request.URL.Path == "/api/trash" {
 			writeJSON(writer, 200, m.Trash())
+		} else if request.URL.Query().Get("view") == "names" {
+			type hostName struct {
+				ID, Name string
+				Domains  []string
+			}
+			type row struct{ Draft hostName }
+			m.mu.Lock()
+			names := make([]row, 0, len(m.state.Hosts))
+			for _, record := range m.state.Hosts {
+				h := record.Draft
+				names = append(names, row{hostName{h.ID, h.Name, h.Domains}})
+			}
+			m.mu.Unlock()
+			sort.Slice(names, func(i, j int) bool { return names[i].Draft.ID < names[j].Draft.ID })
+			writeAdminView(writer, request, names)
 		} else {
-			writeJSON(writer, 200, m.Hosts())
+			writeAdminView(writer, request, m.Hosts())
 		}
 		return
 	case "/api/certificates", "/api/acme", "/api/certificates/save", "/api/certificates/delete", "/api/certificates/issue":
@@ -281,7 +300,7 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 			http.Error(writer, "method not allowed", 405)
 			return
 		}
-		writeJSON(writer, 200, m.Events())
+		writeAdminView(writer, request, m.Events())
 		return
 	case "/api/nodes":
 		if request.Method != "GET" {
@@ -317,7 +336,7 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 			http.Error(writer, "method not allowed", 405)
 			return
 		}
-		result, err := m.RegistryServices()
+		result, err := m.registryView()
 		if err != nil {
 			http.Error(writer, "registry unavailable", 503)
 			return

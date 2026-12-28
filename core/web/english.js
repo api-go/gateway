@@ -1,5 +1,10 @@
 'use strict';
 const gatewayMessages={
+  "删除服务":"Delete service",
+  "已删除服务":"Service deleted",
+  "确认删除服务？":"Delete this service?",
+  "将删除此应用的配置和发布记录，保留日志与代码包。不会停止运行中的实例，也不会删除共享的服务注册。此操作无法撤销。":"This removes the app configuration and release history. Logs, packages, running instances and shared service registrations are preserved. This cannot be undone.",
+  "将先核实失败发布的节点上没有残留容器。":"The gateway will first check for remaining containers on the failed deployment’s nodes.",
   "实例健康检查异常":"Instance health check failed",
   "应用日志错误达到告警阈值":"Application log error threshold reached",
   "Gateway · 管理": "Gateway · Admin",

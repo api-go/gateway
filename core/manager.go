@@ -40,6 +40,8 @@ type activeHosts struct {
 	adminPortACL map[string]*ACL
 }
 type Manager struct {
+	overview                      atomic.Pointer[deploymentOverviewCache]
+	registryCache                 registryViewCache
 	processes                     processSet
 	localLogs                     localCollector
 	deploymentKeyMu               sync.Mutex

@@ -153,7 +153,7 @@ $('deploymentAlertsResults').onclick = event => {
     if (button.dataset.versions) {
       const item = deploymentItems.find(entry => entry.id === button.dataset.versions);
       if (!item?.app) throw Error('应用已不可用');
-      openDeploymentItem(item);
+      await openDeploymentItem(item);
       $('deploymentHistory').open = true;
       $('deploymentHistory').scrollIntoView({block:'nearest'});
       return;
@@ -257,6 +257,7 @@ function syncDeploymentTopologyStream() {
     return;
   }
   if (deploymentTopologyStream) return;
+  deploymentCallsRequestedAt = performance.now();
   const source = new EventSource('/api/log-collector/topology-stream');
   deploymentTopologyStream = source;
   source.addEventListener('topology', event => {
@@ -283,37 +284,40 @@ setInterval(() => {
   syncDeploymentTopologyStream();
 }, deploymentTopologyFallbackInterval);
 document.addEventListener('visibilitychange', syncDeploymentTopologyStream);
-async function loadDeploymentCount() {
-  const data = await api('deployment?summary=1');
-  const names = new Set(Object.keys(data.discover || {}));
-  for (const app of Object.values(data.apps || {})) {
-    names.delete(app.service);
-    names.add(app.id);
-  }
-  $('deploymentCount').textContent = names.size + (data.collector?.state && data.collector.state !== 'disabled' ? 1 : 0);
-}
-
+let deploymentViewRequest=0, deploymentEditRequest=0;
 async function showDeployment() {
+  const request=++deploymentViewRequest;
   $('deploymentMessage').textContent = '正在读取服务…';
   try {
-    deploymentState = await api('deployment');
+    const state = await api('deployment?view=cards');
+    if (request!==deploymentViewRequest) return;
+    deploymentState = state;
   } catch (error) {
-    $('deploymentMessage').textContent = error.message;
+    if(request===deploymentViewRequest) $('deploymentMessage').textContent = error.message;
     return;
   }
   const {apps = {}, discover = {}, releases = {}, instanceHealth = {}} = deploymentState;
   const linked = new Set();
+  const owners=new Map();
+  for(const app of Object.values(apps)){
+    const name=app.service||app.id;
+    owners.set(name,(owners.get(name)||0)+1);
+  }
   deploymentItems = Object.values(apps).map(app => {
     const service = app.service || app.id;
     linked.add(service);
     linked.add(app.id);
     const release = releases[app.id];
-    const instances = discover[service] || [];
+    const shared = owners.get(service)>1;
+    const stopped = release?.stopped ?? (release?.done && !release.error &&
+      release.app?.replicas===0 && !release.nodes?.length && !release.previous?.length && !release.retired?.length && !release.scalePending);
+    const endpoints=new Set(release?.endpoints || release?.nodes?.map(node=>node.endpoint) || []);
+    const instances = stopped ? [] : (discover[service] || []).filter(node=>!shared || endpoints.has(node.address));
     const snapshot = instanceHealth?.[app.id];
-    const health = snapshot?.revision === release?.app?.revision ? snapshot : null;
+    const health = !stopped && snapshot?.revision === release?.app?.revision ? snapshot : null;
     return {
-      id: app.id, label: app.id, service, app, release, instances, health, history: [],
-      count: release?.error && !health ? '—' : Object.hasOwn(discover, service) ? instances.filter(node => node.alive).length :
+      id: app.id, label: app.id, service, app, release, instances, health, shared, stopped, history: [],
+      count: stopped ? 0 : release?.error && !health ? '—' : Object.hasOwn(discover, service) ? instances.filter(node => node.alive).length :
         app.service ? 0 : (release?.finished || 0),
     };
   });
@@ -329,7 +333,7 @@ async function showDeployment() {
   $('deploymentCount').textContent = deploymentItems.length;
   deploymentItems.sort((a, b) => Number(Boolean(b.app)) - Number(Boolean(a.app)) || a.label.localeCompare(b.label));
   renderDeploymentView();
-  void refreshDeploymentCalls();
+  if (!deploymentTopologyStream && !deploymentTopologyLive) void refreshDeploymentCalls();
 }
 
 let nodeView='overview', dockerNodes={}, nodeRequest=0, nodeCheck=0;
@@ -352,7 +356,7 @@ for(const button of document.querySelectorAll('[data-node-view]')){
 for(const button of document.querySelectorAll('[data-node-close]')){
   button.onclick=()=>button.closest('dialog').close();
 }
-function selectDockerNode(id){
+function selectDockerNode(id,resources){
   const node=dockerNodes[id];
   selectedDockerNode=id;
   $('chooseNode').value=id;
@@ -371,12 +375,13 @@ function selectDockerNode(id){
     (node.cpu?'<span class="text-body-secondary">'+esc(node.cpu)+' 核 · '+(node.memoryKiB/1048576).toFixed(1)+' GiB</span>':''):
     '暂无节点，使用安装节点命令接入。';
   displayNodeView(nodeView);
-  return showNodeResources();
+  return showNodeResources(resources);
 }
 $('chooseNode').onchange=()=>run(()=>selectDockerNode($('chooseNode').value));
 async function showDockerNodes(){
   const request=++nodeRequest;
-  const data=await api('deployment?summary=1');
+  const resources=api('deployment/resources').then(data=>({data}),error=>({error}));
+  const data=await api('deployment?view=nodes');
   if(request!==nodeRequest)return;
   dockerNodes=data.nodes||{};
   const entries=Object.values(dockerNodes);
@@ -412,7 +417,7 @@ async function showDockerNodes(){
     };
     return form;
   }));
-  await selectDockerNode(dockerNodes[selectedDockerNode]?selectedDockerNode:entries[0]?.id||'');
+  await selectDockerNode(dockerNodes[selectedDockerNode]?selectedDockerNode:entries[0]?.id||'',resources);
 }
 $('renameNode').onclick=()=>{
   const node=dockerNodes[selectedDockerNode];
@@ -463,6 +468,7 @@ function deploymentHealthStatus(item) {
 function deploymentStatus(item) {
   if(item.system)return {running:'运行中',starting:'启动中',unavailable:'不可用'}[item.system.state] || '';
   if (!item.app) return '';
+  if (item.stopped) return '已停止';
   if (item.release?.error && !item.health) return '暂无探测结果';
   if (item.release && !item.release.done && !item.release.error) return '发布中';
   if (!item.release) return '草稿';
@@ -539,7 +545,7 @@ function renderDeploymentView() {
       esc(item.label) + ' 的调用关系" aria-pressed="' + (deploymentFocus===item.id) + '" data-focus="' + esc(item.id) +
       '"></button><div class="deployment-card-top"><strong>' + esc(item.label) + '</strong>' + deploymentBadges(item) + '<span class="deployment-count" data-offline="' +
       !item.count + '" data-health="' + (health?.level || (item.count==='—' ? 'unknown' : '')) + '" title="' +
-      (health ? '探测通过 '+health.healthy+'/'+health.expected : item.count==='—' ? '暂无探测结果' : '在线实例') + '">' + (health?.healthy ?? item.count) + '</span></div><div class="deployment-card-foot">' +
+      (health ? '探测通过 '+health.healthy+'/'+health.expected : item.stopped ? '已停止' : item.count==='—' ? '暂无探测结果' : '在线实例') + '">' + (health?.healthy ?? item.count) + '</span></div><div class="deployment-card-foot">' +
       deploymentDots(item) + '<button class="deployment-card-action' + (item.app?' primary':'') +
       '" type="button" data-item="' + esc(item.id) + '">' + (item.app||item.system?'编辑':'查看') + '</button></div></article>';
     }));
@@ -569,7 +575,7 @@ function renderDeploymentView() {
     };
   });
   (graph ? $('deploymentCards') : $('deploymentApps')).querySelectorAll('[data-item]').forEach(button => {
-    button.onclick = () => openDeploymentItem(items.find(item => item.id === button.dataset.item));
+    button.onclick = () => run(() => openDeploymentItem(items.find(item => item.id === button.dataset.item)));
   });
 }
 
@@ -645,7 +651,7 @@ function drawDeploymentEdges(items) {
 
 function deploymentConnections(items) {
   const connections = new Map();
-  const locate = name => items.find(item => item.id === name || item.service === name || item.label === name)?.id;
+  const locate = name => (items.find(item=>item.id===name) || items.find(item=>!item.shared && item.service===name))?.id;
   const put = (from,to,kind) => {
     const caller = locate(from), called = locate(to);
     if (caller && called && caller !== called) connections.set(caller+'\n'+called,[caller,called,kind]);
@@ -748,7 +754,7 @@ function deploymentInstanceDetails(item) {
       (node.alive ? '在线' : '离线') + '</li>').join('') + '</ul>' : '<p class="muted">暂无已注册实例</p>');
 }
 
-function openDeploymentItem(item) {
+async function openDeploymentItem(item) {
   if(item?.system){run(async()=>{await navigatePage('logs');$('openLogCollectorSettings').click();});return;}
   if (!item?.app) {
     deploymentDetailID = item.id;
@@ -759,7 +765,23 @@ function openDeploymentItem(item) {
     $('deploymentDetailDialog').showModal();
     return;
   }
-  openDeploymentApp(item.app);
+  const request=++deploymentEditRequest;
+  const state=deploymentState;
+  const details=await api('deployment?'+new URLSearchParams({view:'edit',id:item.id}));
+  if(request!==deploymentEditRequest || state!==deploymentState || $('app').dataset.page!=='deployment')return;
+  // Older members may still return the full deployment during a rolling update.
+  const app=details.app || details.apps?.[item.id];
+  if(!app)throw Error('应用已不可用');
+  const release=details.app ? details.release : details.releases?.[item.id];
+  if((release?.app?.revision||'')!==(item.release?.app?.revision||'')){
+    await showDeployment();
+    throw Error('部署已变更，列表已刷新，请重新打开');
+  }
+  state.apps[item.id]=item.app=app;
+  state.releases[item.id]=item.release=release;
+  state.versions ||= {};
+  state.versions[item.id]=details.app ? details.versions : details.versions?.[item.id];
+  openDeploymentApp(app);
 }
 
 let deploymentFiles = new Map();
@@ -921,6 +943,8 @@ $('deploymentImage').addEventListener('input',()=>{
 function openDeploymentApp(app = {}) {
   $('processHint').hidden=app.image!=='process';
   deploymentEditing = app.id || '';
+  $('deploymentDelete').hidden = !deploymentEditing;
+  $('deploymentDelete').dataset.revision = deploymentState.releases?.[deploymentEditing]?.app?.revision || '';
   const values = {
     AppID: app.id, Image: app.image, Tag: app.tag, Replicas: app.replicas ?? 1,
     MaxReplicas: app.maxReplicas || app.replicas || (app.id ? 0 : 1), Concurrency: app.concurrency || 0,
@@ -984,7 +1008,7 @@ document.addEventListener('fullscreenchange', () => {
   if (fullscreen || !$('deploymentPage').classList.contains('hidden')) renderDeploymentView();
 });
 $('deploymentSearch').oninput = renderDeploymentView;
-$('deploymentNew').onclick = () => openDeploymentApp();
+$('deploymentNew').onclick = () => {deploymentEditRequest++;openDeploymentApp();};
 $('deploymentOpenArtifact').onclick = () => {
   const appID = $('deploymentAppID');
   if (!deploymentField('AppID')) {
@@ -1098,9 +1122,49 @@ $('deploymentCopyInstall').onclick = () => run(async () => {
 $('deploymentReplicas').oninput = () => {
   const minimum = $('deploymentReplicas');
   const maximum = $('deploymentMaxReplicas');
-  if (maximum.value === minimum.dataset.last) maximum.value = minimum.value;
+  if (minimum.value === '0' || maximum.value === minimum.dataset.last) maximum.value = minimum.value;
   minimum.dataset.last = minimum.value;
 };
+$('deploymentDelete').onclick = () => run(async () => {
+  const id = deploymentEditing;
+  const button = $('deploymentDelete');
+  const revision = button.dataset.revision;
+  if (!id || button.disabled || $('deploymentPublish').disabled) return;
+  const release = deploymentState.releases?.[id];
+  const error = $('deploymentAppError');
+  error.textContent = '';
+  const fail = message => {
+    error.textContent = message;
+    error.scrollIntoView({block:'nearest'});
+  };
+  if (release?.scalePending || (release?.app?.revision && !release.done && !release.error)) {
+    return fail('发布或扩缩容尚未完成，请稍后刷新重试');
+  }
+  if (!release?.error && (deploymentState.apps[id]?.replicas || release?.nodes?.length ||
+      release?.previous?.length || release?.retired?.length)) {
+    return fail('请先将最少和最多实例数均设为 0，保存并发布，等待实例停止后再删除');
+  }
+  const detail = [id, release?.error && '将先核实失败发布的节点上没有残留容器。'].filter(Boolean).join('\n');
+  if (!await confirmAction('确认删除服务？',
+    '将删除此应用的配置和发布记录，保留日志与代码包。不会停止运行中的实例，也不会删除共享的服务注册。此操作无法撤销。',
+    detail, '删除服务')) return;
+  if (deploymentEditing !== id || !$('deploymentAppDialog').open) return;
+  button.disabled = $('deploymentPublish').disabled = true;
+  try {
+    await deploymentRequest('apps?' + new URLSearchParams({id,revision}), 'DELETE');
+  } catch (e) {
+    fail(e.message);
+    return;
+  } finally {
+    button.disabled = $('deploymentPublish').disabled = false;
+  }
+  if (deploymentEditing === id) $('deploymentAppDialog').close();
+  if (deploymentFocus === id) deploymentFocus = '';
+  toast('已删除服务');
+  await showDeployment();
+  await updateOperationalStatus();
+});
+
 $('deploymentAppForm').onsubmit = event => {
   event.preventDefault();
   run(async () => {
@@ -1128,7 +1192,7 @@ $('deploymentAppForm').onsubmit = event => {
       callers: checkedDeploymentCallers('deploymentCallers',deploymentState.apps?.[deploymentEditing]?.callers),
       id: deploymentField('AppID'), image: deploymentField('Image'), tag: deploymentField('Tag'),
       replicas: Number(deploymentField('Replicas')), ports,
-      maxReplicas: Number(deploymentField('MaxReplicas')), concurrency: Number(deploymentField('Concurrency')),
+      maxReplicas: Number(deploymentField('Replicas'))===0 ? 0 : Number(deploymentField('MaxReplicas')), concurrency: Number(deploymentField('Concurrency')),
       startTimeout: Number(deploymentField('StartTimeout')), drainTimeout: Number(deploymentField('DrainTimeout')),
       cpuMilli: Number(deploymentField('CPUMilli')), memoryMiB: Number(deploymentField('MemoryMiB')),
       nodes: selectedNodes,

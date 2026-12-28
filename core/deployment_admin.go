@@ -138,6 +138,16 @@ type deploymentState struct {
 var errDeploymentStateConflict = errors.New("deployment state changed, retry the request")
 
 func (m *Manager) loadDeployments() (deploymentState, string, error) {
+	return m.deploymentStateForRead(false)
+}
+
+// Only use this immutable projection for views that need no configuration files,
+// rollout credentials or release history. Recheck the backing value on every call.
+func (m *Manager) deploymentOverview() (deploymentState, string, error) {
+	return m.deploymentStateForRead(true)
+}
+
+func (m *Manager) deploymentStateForRead(overview bool) (deploymentState, string, error) {
 	state := deploymentState{Nodes: map[string]deploymentNode{}, Apps: map[string]deploymentApp{}, Releases: map[string]deploymentRelease{}}
 	var raw string
 	if m.rd != nil {
@@ -152,6 +162,13 @@ func (m *Manager) loadDeployments() (deploymentState, string, error) {
 			return state, "", err
 		}
 		raw = data
+	}
+	var digest [sha256.Size]byte
+	if overview && m.rd != nil {
+		digest = sha256.Sum256([]byte(raw))
+		if cached := m.overview.Load(); cached != nil && cached.digest == digest {
+			return cached.state, "", nil
+		}
 	}
 	if raw != "" {
 		var err error
@@ -184,6 +201,13 @@ func (m *Manager) loadDeployments() (deploymentState, string, error) {
 	}
 	if state.Relations == nil {
 		state.Relations = make(map[string]map[string]int)
+	}
+	if overview {
+		state = state.overview()
+		if m.rd != nil {
+			m.overview.Store(&deploymentOverviewCache{digest, state})
+		}
+		return state, "", nil
 	}
 	return state, raw, nil
 }
@@ -360,23 +384,65 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/deployment":
 		var state deploymentState
-		state, _, err = m.loadDeployments()
+		view := r.URL.Query().Get("view")
+		if view == "nodes" || view == "cards" || view == "history" || r.URL.Query().Get("summary") == "1" && view == "" {
+			state, _, err = m.deploymentOverview()
+		} else {
+			state, _, err = m.loadDeployments()
+		}
 		if err == nil {
+			if view == "nodes" {
+				writeJSON(w, 200, map[string]any{"nodes": state.Nodes})
+				return
+			}
+			if view == "edit" {
+				id := r.URL.Query().Get("id")
+				app, ok := state.Apps[id]
+				if !ok {
+					http.Error(w, "application no longer exists", 404)
+					return
+				}
+				release := state.Releases[id]
+				release.ServiceConfig = ""
+				writeJSON(w, 200, map[string]any{"app": deploymentEditorConfig(app), "release": release, "versions": deploymentVersions(state, id)})
+				return
+			}
+			if view == "history" {
+				history := map[string]deploymentInstanceHealth{}
+				if snapshot := m.readDeploymentInstanceSnapshot(); snapshot != nil {
+					for id, health := range snapshot.Apps {
+						history[id] = deploymentInstanceHealth{Hours: health.Hours, Days: health.Days}
+					}
+					if h := snapshot.Collector; h != nil {
+						settings, _, _ := m.loadLogCollector()
+						if settings.Policy.Node != "" && h.Revision == settings.Policy.Node {
+							name := "log-collector"
+							if _, exists := history[name]; exists {
+								name += " (internal)"
+							}
+							history[name] = deploymentInstanceHealth{Hours: h.Hours, Days: h.Days}
+						}
+					}
+				}
+				writeAdminView(w, r, map[string]any{"instanceMonitorHistory": history})
+				return
+			}
 			settings, _, _ := m.loadLogCollector()
 			var runtime collectorRuntime
 			if settings.Policy.Node != "" {
-				runtime = m.logCollectorRuntime(r.Context(), state, settings)
+				if view == "cards" {
+					runtime = collectorRuntime{Node: settings.Policy.Node, State: "starting", History: m.collectorHealth(settings.Policy.Node)}
+					if settings.Owner != "" && len(runtime.History) > 0 {
+						runtime.State = "unavailable"
+						if runtime.History[0].OK {
+							runtime.State = "running"
+						}
+					}
+				} else {
+					runtime = m.logCollectorRuntime(r.Context(), state, settings)
+				}
 			}
-			discovered := map[string][]RegistryNode{}
-			var registryError string
-			services, registryErr := m.RegistryServices()
-			if registryErr != nil {
-				registryError = "Discover 状态暂不可用"
-			}
-			for _, service := range services {
-				discovered[service.Name] = service.Nodes
-			}
-			if r.URL.Query().Get("view") == "monitor" {
+			if view == "monitor" {
 				health := map[string]deploymentInstanceHealth{}
 				for id, result := range m.deploymentInstanceHealth() {
 					if release := state.Releases[id]; release.Done && release.App.Revision == result.Revision {
@@ -401,6 +467,19 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 				writeJSON(w, http.StatusOK, map[string]any{"collector": runtime, "instanceHealth": health, "instanceMonitorHistory": history})
 				return
 			}
+			discovered := map[string][]RegistryNode{}
+			var registryError string
+			services, registryErr := m.registryView()
+			if registryErr != nil {
+				registryError = "Discover 状态暂不可用"
+			}
+			for _, service := range services {
+				discovered[service.Name] = service.Nodes
+			}
+			if view == "cards" {
+				writeAdminView(w, r, deploymentCards(state, m.deploymentInstanceHealth(), discovered, registryError, runtime))
+				return
+			}
 			if r.URL.Query().Get("summary") == "1" {
 				type serviceRef struct{ ID, Service string }
 				apps := make(map[string]serviceRef, len(state.Apps))
@@ -415,10 +494,8 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 				state.Releases[id] = release
 			}
 			versions := map[string][]map[string]any{}
-			for id, release := range state.Releases {
-				for _, entry := range append(append([]deploymentRelease(nil), state.ReleaseHistory[id]...), release) {
-					versions[id] = append(versions[id], map[string]any{"revision": entry.App.Revision, "tag": entry.App.Tag, "image": entry.App.Image, "started": entry.Started, "done": entry.Done, "error": entry.Error})
-				}
+			for id := range state.Releases {
+				versions[id] = deploymentVersions(state, id)
 			}
 			editorApps := make(map[string]deploymentApp, len(state.Apps))
 			for id, app := range state.Apps {
@@ -564,21 +641,7 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	case r.Method == http.MethodDelete && r.URL.Path == "/api/deployment/apps":
-		id := r.URL.Query().Get("id")
-		err = m.changeDeployments(func(state *deploymentState) error {
-			app, exists := state.Apps[id]
-			if !exists {
-				return nil
-			}
-			release := state.Releases[id]
-			if app.Replicas != 0 || len(release.Nodes)+len(release.Previous)+len(release.Retired) != 0 ||
-				release.ScalePending != nil || (release.App.Revision != "" && !release.Done) {
-				return errors.New("stop all managed instances before detaching the application")
-			}
-			delete(state.Apps, id)
-			delete(state.Releases, id)
-			return nil
-		})
+		err = m.deleteDeploymentApp(r.Context(), r.URL.Query())
 	case r.Method == http.MethodPut && r.URL.Path == "/api/deployment/apps":
 		var app deploymentApp
 		app, err = deploymentInput[deploymentApp](w, r)

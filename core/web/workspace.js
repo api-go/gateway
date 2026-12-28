@@ -182,7 +182,10 @@ function panelWorkspace(id,labels,groups){
       button.setAttribute('aria-label',label);
       button.innerHTML='<i class="bi bi-'+icon+' d-sm-none" aria-hidden="true"></i><span class="d-none d-sm-inline">'+label+'</span>';
     }
-    button.onclick=()=>switchTo(i);
+    button.onclick=()=>{
+      switchTo(i);
+      if(id==='monitor'){page.dataset.panel=String(i);run(showMonitor)}
+    };
     tabs.append(button);
   });
   switchTo(0);

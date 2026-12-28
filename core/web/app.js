@@ -19,7 +19,8 @@ function alertCount(group,id){
  return count;
 }
 function deploymentFailures(id){
- const service=deploymentItems.find(item=>item.id===id)?.service;
+ const item=deploymentItems.find(item=>item.id===id);
+ const service=item?.shared ? null : item?.service;
  return deploymentCalls.edges.filter(edge=>(!id||edge.to===id||edge.to===service)&&deploymentCallLevel(edge)==='error');
 }
 function alertBadge(group,id){
@@ -63,15 +64,11 @@ async function updateOperationalStatus() {
   badge.setAttribute('aria-label',count+' 项报警');
  });
 }
-async function loadNavigationCounts() {
-  await Promise.allSettled([
-    api('hosts').then(entries => {$('hostCount').textContent = entries.length;}),
-    api('certificates').then(entries => {$('certificateCount').textContent = entries.length;}),
-    api('monitor-status').then(statuses => {updateMonitorCount(statuses);}),
-    loadDeploymentCount(),
-    updateOperationalStatus(),
-    refreshDeploymentCalls(),
-  ]);
+function loadNavigationCounts() {
+  // The page already owns its data. Only alert badges need background reads.
+  if (!session || document.hidden) return;
+  void updateOperationalStatus().catch(()=>{});
+  if ($('app').dataset.page !== 'deployment') void refreshDeploymentCalls();
 }
 function updateMonitorCount(statuses) {
   $('monitorCount').textContent = Object.values(statuses).filter(status => status.monitoring).length;
@@ -248,8 +245,8 @@ async function restorePage(){
   if(!session)return;
   if (!navigationCountsStarted) {
     navigationCountsStarted=true;
-    void loadNavigationCounts();
-    setInterval(()=>{if(session)updateOperationalStatus().catch(()=>{});},30000);
+    setTimeout(loadNavigationCounts, 350);
+    setInterval(()=>{if(session&&!document.hidden)updateOperationalStatus().catch(()=>{});},30000);
   }
   const request=++gatewayRouteRequest;
   const {name,action,id}=gatewayRoute();
@@ -353,7 +350,7 @@ async function submitResource(buttonID,errorID,action){
 }
 
 async function showKeys(){
-  const [result,records]=await Promise.all([api('keys'),api('hosts')]);
+  const [result,records]=await Promise.all([api('keys'),api('hosts?view=names')]);
   keyRevision=result.revision;
   const domains=new Map(records.map(({draft})=>[draft.id,draft.domains.join(', ')||draft.name||draft.id]));
   $('keyRows').innerHTML=result.keys.map(key=>`<tr><td>${esc(key.name)}<br><code>${esc(key.id)}</code></td><td>${esc(key.hostIDs.includes('*')?'全部 Host':key.hostIDs.map(id=>domains.get(id)||id).join('、'))}<br>${esc(key.permissions.map(permission=>keyPermissionLabels[permission]||permission).join(', '))}</td><td>${key.expires.startsWith('0001-')?'永久':esc(new Date(key.expires).toLocaleString())}<br>本节点最近认证：${!key.lastUsed||key.lastUsed.startsWith('0001-')?'—':esc(new Date(key.lastUsed).toLocaleString())}</td><td><button type="button" data-copy-key="${esc(key.id)}" ${key.copyable?'':'disabled title="此密钥不可复制"'}>复制密钥</button> <button type="button" data-edit-key="${esc(key.id)}">编辑</button> <button type="button" data-revoke-key="${esc(key.id)}" class="danger">撤销</button></td></tr>`).join('')||'<tr><td colspan="4">尚无 API Key</td></tr>';

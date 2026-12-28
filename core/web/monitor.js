@@ -81,13 +81,12 @@ async function loadAlertChannels(){
 }
 $('refreshAlerts').onclick=()=>run(loadAlertChannels);
 async function showMonitor() {
- const [resources,services]=await Promise.all([
-  api('deployment/resources'),api('deployment?view=monitor'),showMonitorMatrix(true),loadAlertChannels(),
- ]);
- renderContainerResources(resources,false);
- renderServiceMonitor(services);
- scrollMonitorToLatest();
-
+  switch ($('monitorPage').dataset.panel) {
+    case '1': renderServiceMonitor(await api('deployment?view=history'));scrollMonitorToLatest();return;
+    case '2': renderContainerResources(await api('deployment/resources'),false);return;
+    case '3': return loadAlertChannels();
+    default: return showMonitorMatrix(true);
+  }
 }
 function openMonitorDetail(anchor,title,body) {
  const panel=$('monitorDetail');
@@ -192,7 +191,7 @@ const dingTalkExample=`function(event, http) {
 }`;
 $('insertDingExample').onclick=async()=>{if($('alertChannelScript').value.trim()&&!await confirmAction('插入钉钉示例','这会替换当前编辑框中的脚本。','','替换'))return;$('alertChannelScript').value=dingTalkExample};
 
-setInterval(()=>{if($('app').classList.contains('hidden')||document.hidden)return;if(!$('hostsPage').classList.contains('hidden'))refreshHosts().catch(()=>{monitorStatuses={};renderHosts()});if(!$('registryPage').classList.contains('hidden'))run(showRegistry);if(!$('monitorPage').classList.contains('hidden')){run(showMonitorMatrix);run(async()=>{const data=await api('deployment?view=monitor');renderServiceMonitor(data)})}},30000);
+setInterval(()=>{if($('app').classList.contains('hidden')||document.hidden)return;if(!$('hostsPage').classList.contains('hidden'))refreshHosts().catch(()=>{monitorStatuses={};renderHosts()});if(!$('registryPage').classList.contains('hidden'))run(showRegistry);if(!$('monitorPage').classList.contains('hidden')){if($('monitorPage').dataset.panel!=='3')run(showMonitor)}},30000);
 // The SSO overlay starts its own session request in app.js.
 if($('loginForm'))enter().catch(()=>showLogin());
 
@@ -374,7 +373,7 @@ function renderContainerResources(data, showContainers=true) {
 
 let selectedDockerNode='';
 let resourceRequest=0;
-async function showNodeResources() {
+async function showNodeResources(resources) {
   const request=++resourceRequest;
   $('nodeResourceCards').replaceChildren();
   $('containerResourceRows').replaceChildren();
@@ -382,7 +381,9 @@ async function showNodeResources() {
   if (!selectedDockerNode) return;
   $('nodeResourceStatus').textContent = '正在读取节点资源…';
   try {
-    const data = await api('deployment/resources');
+    const result=resources ? await resources : {data:await api('deployment/resources')};
+    if(result.error)throw result.error;
+    const data=result.data;
     if(request!==resourceRequest)return;
     if (!data.nodes?.[selectedDockerNode]) {
       $('nodeDetails').hidden=true;
