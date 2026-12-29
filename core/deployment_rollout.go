@@ -145,6 +145,9 @@ func (m *Manager) scheduleDeployment(input deploymentPublishInput) error {
 		if !ok {
 			return errors.New("deployment application not found")
 		}
+		if len(last.Nodes) > 0 && (last.App.Image == "process") != (app.Image == "process") {
+			return errors.New("scale to zero before switching runtime")
+		}
 		if previous == nil {
 			var err error
 			app, err = deploymentPreserveRegistryFile(state.Apps[id], app)
@@ -225,8 +228,8 @@ func (m *Manager) scheduleDeployment(input deploymentPublishInput) error {
 				continue
 			}
 			seen[nodeID] = true
-			if node.localProcess() != (app.Image == "process") {
-				return errors.New("process applications require the local node, Docker applications require Docker nodes")
+			if node.localProcess() && app.Image != "process" {
+				return errors.New("Docker applications require Docker nodes")
 			}
 			if !deploymentHasCapacity(*state, app, node) {
 				continue
@@ -450,13 +453,16 @@ func (o *deploymentOutput) Write(data []byte) (int, error) {
 }
 
 func (m *Manager) deploymentBundle(app deploymentApp, output io.Writer) error {
+	return m.writeDeploymentBundle(app, output, "")
+}
+func (m *Manager) writeDeploymentBundle(app deploymentApp, output io.Writer, skip string) error {
 	archive := tar.NewWriter(output)
 	useArtifactEnv := false
 	if app.Tag != "" {
 		root := m.deploymentVersionDir(app.ID, app.Tag)
 		err := fs.WalkDir(os.DirFS(root), ".", func(name string, entry fs.DirEntry, err error) error {
 			_, configFile := app.Files[name]
-			if err != nil || entry.IsDir() {
+			if err != nil || entry.IsDir() || name == skip {
 				return err
 			}
 			if name == "env.yaml" && app.EnvTemplate {
@@ -535,6 +541,9 @@ func (m *Manager) rolloutDeploymentNode(ctx context.Context, signer ssh.Signer, 
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
 
+	if app.Image == "process" {
+		return m.remoteProcess(ctx, client, app, placement)
+	}
 	name := deploymentContainerName(app.ID, node)
 	dir := deploymentInstanceDirectory(app.ID, app.Revision, node)
 	reader, writer := io.Pipe()
@@ -634,6 +643,9 @@ mv -T "$temp" "$dir"
 	} else {
 		activate = append(activate, "")
 	}
+	if app.Service != "" {
+		args = append([]string{"--gateway-calls"}, args...)
+	}
 	var envReader io.Reader
 	if app.runtimeEnv != nil {
 		env := app.runtimeEnv.Open()
@@ -660,6 +672,8 @@ const deploymentActivate = `set -eu
 name=$1; revision=$2; dir=$3; config_image=$4; shift 4
 cd "$HOME/$dir"
 old="$name-previous"
+calls=0
+if [ "$1" = "--gateway-calls" ]; then calls=1; shift; fi
 if [ -n "$config_image" ]; then
   docker image inspect "$config_image" >/dev/null 2>&1 || docker pull "$config_image" >/dev/null
   workdir="$(docker image inspect --format '{{.Config.WorkingDir}}' "$config_image")"
@@ -682,6 +696,12 @@ fi
 if docker inspect "$old" >/dev/null 2>&1; then docker stop "$old" >/dev/null; fi
 if [ "$1" = "--gateway-code" ]; then shift; mkdir -p "$PWD/app/.run"; set -- -v "$PWD/app:/app:ro" "$@"; fi
 umask 077
+if [ "$calls" = 1 ]; then
+  mkdir -p .managed/calls
+  chmod 700 .managed
+  chmod 2777 .managed/calls
+  set -- -v "$PWD/.managed/calls:/run/gateway-calls" -e GATEWAY_CALLS_SOCKET=container "$@"
+fi
 envfile="$(mktemp "$PWD/.env.XXXXXX")"
 trap 'rm "$envfile"' EXIT
 cat > "$envfile"
@@ -820,6 +840,9 @@ func (m *Manager) deploymentRemoveNode(ctx context.Context, signer ssh.Signer, a
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
+	if app.Image == "process" {
+		return deploymentExec(client, nil, "sh", "-c", processRemove, "stop", app.ID, "")
+	}
 	return deploymentExec(client, nil, "sh", "-c", `timeout=$1; shift
 for name in "$@"; do
   if docker inspect "$name" >/dev/null 2>&1; then
@@ -842,6 +865,9 @@ func (m *Manager) stopDrainedDeployment(ctx context.Context, signer ssh.Signer, 
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
+	if app.Image == "process" {
+		return deploymentExec(client, nil, "sh", "-c", processRemove, "stop", app.ID, app.Revision)
+	}
 	return deploymentExec(client, nil, "sh", "-c", `set -eu
 container="$(docker inspect --format '{{.Id}} {{index .Config.Labels "gateway.revision"}}' "$1" 2>/dev/null || true)"
 [ "${container#* }" = "$2" ] || exit 0

@@ -1,11 +1,11 @@
 package gateway
 
 import (
+	"fmt"
 	"github.com/api-go/cast"
 	goCrypto "github.com/api-go/crypto"
 	"github.com/api-go/redis"
 	"github.com/api-go/service"
-	"fmt"
 	"net"
 	"net/http"
 	"regexp"
@@ -47,6 +47,9 @@ func compileLimit(rule LimitRule) (*compiledLimit, error) {
 		}
 	}
 	for _, condition := range rule.Conditions {
+		if len(condition.AdditionalValues) > 0 {
+			return nil, fmt.Errorf("additional values only supported in ACL")
+		}
 		matcher, err := validateCondition(condition)
 		if err != nil {
 			return nil, err
@@ -66,6 +69,25 @@ func requestValue(request *service.Request, source, name string) string {
 	switch source {
 	case "host":
 		return normalizedHost(request.Host)
+	case "port":
+		if _, port, e := net.SplitHostPort(request.Host); e == nil {
+			return port
+		}
+		if request.Method == http.MethodConnect {
+			return ""
+		}
+		if request.URL.Scheme == "https" || !request.URL.IsAbs() && request.ExternalAddress().IsHTTPS() {
+			return "443"
+		}
+		return "80"
+	case "proxy":
+		if request.Method == http.MethodConnect {
+			return "connect"
+		}
+		if request.URL.IsAbs() {
+			return "http"
+		}
+		return "reverse"
 	case "path":
 		return request.URL.Path
 	case "ip":

@@ -447,7 +447,7 @@ $('checkNode').onclick=async()=>{
   status.removeAttribute('data-error');
   try{
     await api('deployment/nodes/check',{id:selectedDockerNode});
-    if(request===nodeCheck)status.textContent='SSH 和 Docker 校验通过';
+    if(request===nodeCheck)status.textContent='SSH 连接正常，至少一种运行方式可用';
   }catch(error){
     if(request!==nodeCheck)return;
     status.dataset.error='true';
@@ -814,11 +814,13 @@ function renderDeploymentTargetChoices(ids) {
   $('deploymentTargets').setAttribute('aria-expanded', 'false');
   choices.replaceChildren();
   const nodes = Object.values(deploymentState.nodes || {});
-  if (!nodes.length) choices.textContent = '暂无 Docker 节点';
+  const direct=$('deploymentDirect').checked; if (!nodes.length) choices.textContent = '暂无宿主机';
   for (const node of nodes) {
     const label = document.createElement('label');
     const box = document.createElement('input');
-    box.type = 'checkbox';
+    if(!direct&&node.fingerprint==='local-process')continue;
+    box.type = direct?'radio':'checkbox';
+    box.name='deploymentHostChoice';
     box.value = node.id;
     box.checked = ids.includes(node.id);
     box.onchange = () => {
@@ -853,6 +855,9 @@ function renderDeploymentFiles() {
     list.append(button);
   }
   $('deploymentRemoveFile').disabled = !deploymentActiveFile;
+  const extension=(deploymentActiveFile||'').split('.').pop().toLowerCase();
+  const languages=new Map([['js','javascript'],['mjs','javascript'],['cjs','javascript'],['json','json'],['yml','yaml'],['yaml','yaml'],['sh','shell'],['bash','shell']]);
+  codeInput($('deploymentFileContent'),languages.get(extension)||'plain');
   $('deploymentFileContent').disabled = !deploymentActiveFile;
   $('deploymentFileContent').value = deploymentFiles.get(deploymentActiveFile) ?? '';
   $('deploymentFileContent').setAttribute('aria-label', deploymentActiveFile || '配置文件内容');
@@ -935,18 +940,30 @@ function updateDeploymentHealthFields() {
   $('deploymentHealth').placeholder = tcp ? 'PING / PONG' : '/healthz';
 }
 
-$('deploymentImage').addEventListener('input',()=>{
- const local=deploymentField('Image')==='process';
+function updateDeploymentRuntime(){
+ const local=$('deploymentDirect').checked;
  $('processHint').hidden=!local;
- if(local){$('deploymentTargets').value='gw-local';renderDeploymentTargetChoices(['gw-local'])}
-});
+ $('dockerImageField').hidden=local;
+ $('deploymentImage').disabled=local;
+ $('deploymentImage').required=!local;
+ $('deploymentTargets').disabled=false;
+ $('deploymentCommand').placeholder=local?'./server':'/app/server';
+}
+$('deploymentDirect').onchange=()=>{
+ updateDeploymentRuntime();
+ const local=$('deploymentDirect').checked;
+ $('deploymentTargets').value=local?'gw-local':'';
+ renderDeploymentTargetChoices(local?['gw-local']:[]);
+ if(local){$('deploymentReplicas').value=1;$('deploymentMaxReplicas').value=1}
+};
 function openDeploymentApp(app = {}) {
-  $('processHint').hidden=app.image!=='process';
+  $('deploymentDirect').checked=app.image==='process';
+  updateDeploymentRuntime();
   deploymentEditing = app.id || '';
   $('deploymentDelete').hidden = !deploymentEditing;
   $('deploymentDelete').dataset.revision = deploymentState.releases?.[deploymentEditing]?.app?.revision || '';
   const values = {
-    AppID: app.id, Image: app.image, Tag: app.tag, Replicas: app.replicas ?? 1,
+    AppID: app.id, Image: app.image==="process"?"":app.image, Tag: app.tag, Replicas: app.replicas ?? 1,
     MaxReplicas: app.maxReplicas || app.replicas || (app.id ? 0 : 1), Concurrency: app.concurrency || 0,
     StartTimeout: app.startTimeout || 60, DrainTimeout: app.drainTimeout || 30,
     CPUMilli: app.id ? app.cpuMilli ?? 0 : 1000, MemoryMiB: app.id ? app.memoryMiB ?? 0 : 2048,
@@ -1190,7 +1207,7 @@ $('deploymentAppForm').onsubmit = event => {
     const selectedNodes = deploymentField('Targets').split(',').map(value => value.trim()).filter(Boolean);
     const app = {
       callers: checkedDeploymentCallers('deploymentCallers',deploymentState.apps?.[deploymentEditing]?.callers),
-      id: deploymentField('AppID'), image: deploymentField('Image'), tag: deploymentField('Tag'),
+      id: deploymentField('AppID'), image: $('deploymentDirect').checked?'process':deploymentField('Image'), tag: deploymentField('Tag'),
       replicas: Number(deploymentField('Replicas')), ports,
       maxReplicas: Number(deploymentField('Replicas'))===0 ? 0 : Number(deploymentField('MaxReplicas')), concurrency: Number(deploymentField('Concurrency')),
       startTimeout: Number(deploymentField('StartTimeout')), drainTimeout: Number(deploymentField('DrainTimeout')),
@@ -1207,7 +1224,7 @@ $('deploymentAppForm').onsubmit = event => {
         failures:Number(deploymentField('LogFailures')),recoveries:Number(deploymentField('LogRecoveries'))},
       autoRestart: true, pinned: selectedNodes.length === 1 && Boolean(previous?.mounts?.some(mount=>!mount.readOnly)),
     };
-    if(app.image==='process'){app.pinned=true;app.nodes=['gw-local'];app.service='';app.envTemplate=false;delete app.files['env.yaml']}
+    if(app.image==='process'){if(selectedNodes.length!==1)throw Error('直接运行请选择一台宿主机');app.pinned=true;app.service=previous?.service||app.id;if(app.envTemplate)delete app.files['env.yaml'];app.envTemplate=false}
     const button = $('deploymentPublish');
     button.disabled = true;
     $('deploymentAppError').textContent = '';

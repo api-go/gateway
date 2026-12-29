@@ -1,4 +1,4 @@
-# Gateway v1.5.45
+# Gateway v1.5.46
 
 在服务编辑弹窗将最少实例数设为 0，最多实例数会同步归零。保存并发布、等待实例停止后，可在左下角删除服务。删除会同时清除发布记录。调用 DELETE /api/v1/deployment/apps 时传入 id 和当前 revision，遇到版本冲突请刷新。
 
@@ -30,11 +30,11 @@ PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
 
 可见的服务页通过 SSE 订阅调用拓扑，连接不可用时每 5 秒查询一次。服务角标可展开查看应用告警和失败调用，并跳转到对应详情。
 
-服务发现依赖使用 Discover v1.5.29 与 Service v1.5.65。
+服务发现依赖使用 Discover v1.5.30 与 Service v1.5.66。
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.45 支持 Host 管理、Docker 应用发布、监控与统一应用日志，使用 Service v1.5.65、Discover v1.5.29 和 Log v1.5.25。
+基于 `github.com/api-go/service` 的动态网关。v1.5.46 支持 Host 管理、Docker 和前台进程发布、监控与统一应用日志，使用 Service v1.5.66、Discover v1.5.30 和 Log v1.5.25。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 
@@ -57,43 +57,29 @@ API：`Manager.Trash() []DeletedHost`、`Manager.Restore(id, expected, actor) (H
 
 在 `gateway.yaml` 中设置 `HealthHostID: gateway-probe`，将本机 `GET /healthz` 绑定到 ID 为 `gateway-probe` 的已发布、启用的 Host。探针使用该 Host 的域名，经过现有 Host ACL 和限流后返回 `200 OK`。可用精确路径 `/healthz` 的 ACL 范围配置放行条件。留空时不启用本机探针。其他 Host 的 `/healthz` 继续按各自的规则路由到上游。Gateway 入口的 `/_discover/health` 返回 `404`。
 
-Host 使用 `ACL []ACLRule` 保护请求范围。每项分为 `Scope`（范围条件全部满足）和 `Allow`（放行方式，任意一项满足）。范围内默认拒绝，范围外不受该项影响；空 Scope 保护整站，空 Allow 全部拒绝。重叠范围必须全部通过，顺序不影响结果。允许之后仍执行限流。
-
-ACL、代理、重写、重定向、静态文件、限流和会话保持使用摘要列表，添加和编辑通过独立弹窗完成；取消或 Esc 不修改原规则，确认后仍需保存草稿并发布。规则删除有独立确认；“移入回收站”仅在配置标签页显示。ACL 新建路径留空，无 admin 快捷按钮或预设。
-
-后台不要求名称、不提供 allow/deny 排序；根据范围与参数生成摘要，IP/CIDR 支持批量输入。限流同样自动显示路径、计数维度和次数/周期。内部 ID 自动生成并随保存保留；API 编辑时保留响应 ID，Name 仅为旧配置兼容字段。
+Host 和正向代理分别设置 `DefaultAction`（allow 或 deny，省略为 allow）。按列表从上到下匹配，首条命中的执行规则决定结果。停用行跳过，观察行只记录。未命中时使用默认策略。编辑器支持拖动或上下移动，新行默认选择与默认策略相反的动作。Host 保存草稿并发布后生效，正向代理单独保存生效。
 
 ```yaml
+DefaultAction: deny
 ACL:
-  - Enabled: true
-    Scope:
-      - {Source: path, Operator: prefix, Value: /admin/}
-    Allow:
-      - Conditions:
-          - {Source: ip, Operator: cidr, Value: 192.168.10.0/24}
-      - Conditions:
-          - {Source: ip, Operator: equals, Value: 203.0.113.10}
+  - ID: office
+    Enabled: true
+    Action: allow
+    Conditions:
+      - {Source: ip, Operator: cidr, Value: 192.0.2.0/24}
+      - {Source: path, Operator: directory, Value: /admin}
+      - {Source: method, Operator: equals, Value: GET, AdditionalValues: [HEAD]}
 ```
 
-前缀 `/admin/` 仅覆盖该前缀；例如手动配置 `Operator: directory, Value: /admin`，用字符串比较覆盖 `/admin` 及 `/admin/...`，不匹配 `/administrator`，无需正则。范围及放行条件复用 Host/Path/IP/UA/method/header/cookie/session 与 equals/prefix/directory/contains/regex/cidr/exists；directory 只用于 Path。Path 是进入网关时的已解码路径。IP 直接使用既有 `request.ClientIp()`，不改变信任或转发机制。
+来源和目标都可留空。每行条件同时成立，同一个条件的 Value 与 AdditionalValues 任选其一。来源可选 ip、ua、header、cookie、session，目标可选 host、port、proxy、path、method。支持 equals、prefix、contains、regex、exists，IP 另支持 cidr，路径另支持 directory（匹配目录本身与下级路径）。每个策略最多 100 行，每组最多 20 个条件，每个条件最多 100 个值。
 
-每个 `Allow` 元素是 `ACLGrant`：`Conditions` 内部 AND，多个 grant 之间 OR；高级条件和脚本无需额外名称。可选 `Script` 是 `github.com/api-go/js` 匿名布尔函数，作为该 grant 的额外条件：
+可选 Script 是一个布尔函数，例如 `function(request) { return request.method === 'GET'; }`。输入含 host、path、method、ip、ua、session、headers、cookies，不读请求体。返回 false 继续匹配，异常、超时或非布尔结果按拒绝处理。TimeoutMS 默认 10，范围 1–100。Go 调用可用 `NewACLWithDefault(rules, "deny")`，原有 NewACL 默认允许。
 
-```javascript
-function(request) { return request.method === 'GET'; }
-```
-
-true 满足本项，false、异常、超时或非布尔返回值不构成放行；仍可由其他 grant 放行，没有任何放行则 403。原生 grant 优先于脚本执行。脚本输入副本含 host/path/method/ip/ua/session、headers（标准名称 → 字符串数组）、cookies；不读请求体。SafeMode、16384 字节脚本上限、默认 10ms/可设 1–100ms 的 TimeoutMS 及请求取消保持支持。客户端自报 Header/Cookie 不是认证凭证。
-
-`ACLRule` 新配置字段为 ID、Enabled、Scope、Allow、Mode（enforce 默认/observe）；`ACLGrant` 为 Conditions、Script、TimeoutMS。observe 仅记录判定，不拒绝。最多 100 个范围、每个最多 100 项放行、每组最多 20 个条件。入口执行先于限流、重写、代理、静态资源和 WebSocket 握手，不追溯关闭存量连接。
-
-`NewACL([]ACLRule) (*ACL,error)` 预编译并可并发复用，`ACL.Evaluate(*service.Request) ACLDecision` 返回最终 RuleID/Allowed/Observed/Error。无请求路径 Redis 访问；JS 使用编译执行池。规则参与草稿、发布、回滚、重启和节点同步。公开 Preview 返回 ACL 判定；配置检查、监控路由解析和直接上游测试不执行入口 ACL。API Key 可编辑声明式条件，脚本增删改需要管理员会话或 admin Key。
-
-首个开发版的 Action/Conditions/Script 有序规则保留兼容；新 Scope 策略始终先执行，旧 allow 不能绕过新保护范围。后台只对可证明等价的两条 allow→deny 模板转换为单个 Scope/Allow，其他旧配置保留兼容执行。Gateway 保持纯 L7，不引入 L4 模式或系统网络管理。
+启动时自动检查当前配置、草稿、历史、回收站及正向代理。旧 Scope/Allow 转为前置拒绝行，原 Allow 存入 Except，满足任意一项例外只跳过当前拒绝行，保留多个保护范围必须同时通过的语义。原有 Action 行保持相对顺序。转换前在数据目录备份 before-ordered-acl-修订号.json，按敏感数据保护。Redis 离线缓存只在内存中执行转换，不写回共享库。集群应统一升级。回退前停止写入并恢复升级前的权威状态，使用 Redis 时同步恢复共享状态，避免旧版忽略默认拒绝或例外。
 
 ## 启动
 
-`go.mod` 使用已发布 Service v1.5.65 与 HTTP v1.5.20 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
+`go.mod` 使用已发布 Service v1.5.66 与 HTTP v1.5.20 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
 
 同时依赖 HTTP v1.5.13、Discover v1.5.17 的统一 Open 接口，发现代理可透传握手 Cookie 和拒绝响应。WebSocket 超时/消息限制/压缩设置在 `service.yaml` 的 `WebSocketProxy` 下；默认握手与写入 30 秒，空闲和消息大小限制关闭，压缩关闭。私有 CA / mTLS 可通过 Service 的代理客户端或独立 Dialer 配置。
 
@@ -142,7 +128,7 @@ gateway:
 
 `AdminDisabled: true` 关闭后台监听；AdminListen 可覆盖地址或端口，包括 `127.0.0.1:81`。修改管理监听或开关后重启服务。独立管理监听使用 HTTP，可按需要经具有 HTTPS 的受控入口访问。低端口绑定要求取决于系统权限，无法绑定会报错，不会静默换端口。旧工作区的多账号数据不再用于登录，需要运行上述命令设置单一密码。
 
-PROXY Protocol 使用已发布的 Service v1.5.65，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
+PROXY Protocol 使用已发布的 Service v1.5.66，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
 
 ## 会话保持与节点同步
 
@@ -382,7 +368,7 @@ GATEWAY_REDIS_PROCESS_INTEGRATION=1 go test -race -run TestRedisOutage ./core
 
 ## v1.5.15 依赖基线
 
-依赖已发布的 Service v1.5.45 和 Discover v1.5.17；代理保留上游状态码、Location、多条 Set-Cookie 与公开 Host。证书名称从 SAN 自动读取，存储密钥默认自动生成并持久化。正式构建无需本地 replace。
+依赖已发布的 Service v1.5.66 和 Discover v1.5.30；代理保留上游状态码、Location、多条 Set-Cookie 与公开 Host。证书名称从 SAN 自动读取，存储密钥默认自动生成并持久化。正式构建无需本地 replace。
 
 ## 配置与上游业务测试（v1.5.17）
 
@@ -462,7 +448,7 @@ Hosts 与监控统一按添加时间升序；旧记录从保留的发布历史�
 
 Gateway 代理入口支持 RFC 8441；Go/x/net 的服务端声明仍需启动环境 `GODEBUG=http2xconnect=1`。上游默认自动选择：WSS 优先 H2，ALPN/SETTINGS 不支持时兼容 H1；普通 WS 直接 H1，显式注入 NewClientH2C 可使用 H2C。认证拒绝、证书错误、超时等不触发协议降级。不再增加 WebSocketProxy.HTTP2 配置。Service 默认代理客户端共享连接池与有界能力缓存，Cookie Jar 关闭；Stop 清理其空闲池。显式 SetProxyWebSocketDialer 保持 H1 网络策略。
 
-依赖已发布 HTTP v1.5.20 与 Service v1.5.65，独立发布验证使用 GOWORK=off。TLS 对照方法与原始数据见 http/testdata/websocket/20261022-tls-compare.md。
+依赖已发布 HTTP v1.5.20 与 Service v1.5.66，独立发布验证使用 GOWORK=off。TLS 对照方法与原始数据见 http/testdata/websocket/20261022-tls-compare.md。
 
 ## External addressing / 外部地址（v1.5.22）
 
@@ -566,7 +552,7 @@ Gateway 默认注入 api-go/log 的文件配置，路径为 `/logs/service.log`�
 
 单机后台内置节点 gw-local，无需 SSH 注册。仅可信管理员可以发布本机可执行文件，它会取得 Gateway 运行用户的文件和网络访问权限。不要在不信任代码发布者的环境中使用。Redis 集群和 Docker 自动选址不使用此节点。
 
-按现有 v1 ZIP 上传流程创建版本。应用使用 image=process、nodes=["gw-local"]、pinned=true、replicas=1、maxReplicas=1，command 示例如 ["./server","serve"]。可执行文件在 ZIP 根目录且具有执行位，服务前台运行。监听端口使用 host 字段，container 留空。files 中只支持 process.env，每行 KEY=value，不放密钥。工作目录固定为 DataDir/processes/<应用标识>，用于配置和持久化数据。日志中心可选本机，监听回环 18182。
+按现有 v1 ZIP 上传流程创建版本。应用使用 image=process、nodes=["gw-local"]、pinned=true、replicas=1、maxReplicas=1，command 示例如 ["./server"]。可执行文件在 ZIP 根目录且具有执行位，服务前台运行。监听端口使用 host 字段，container 留空。files 支持 env.yaml 和 process.env（每行 KEY=value）。托管的 env.yaml 在启动前以 0600 权限写入工作目录，不覆盖非托管文件。首个主机端口通过 DEPLOYMENT_INSTANCE_PORT 传入。部署配置中不要放长期密钥。工作目录固定为 DataDir/processes/<应用标识>，用于配置和持久化数据。日志中心可选本机，监听回环 18182。
 
 CPUMilli 向上取整为 GOMAXPROCS，MemoryMiB 设置 GOMEMLIMIT。二者是 Go 运行时并行度和内存软目标，不提供 CPU 时间配额、进程 RSS 上限或文件系统隔离。其他运行时可能忽略它们。关闭管理器时停止子进程，下次启动恢复已发布实例。适合单机开发，严格资源隔离请使用原 Docker 部署。
 
@@ -575,3 +561,31 @@ CPUMilli 向上取整为 GOMAXPROCS，MemoryMiB 设置 GOMEMLIMIT。二者是 Go
 URL 代理（包括内网 IP）默认过滤 Discover 治理头。仅对可信目标勾选“传递服务治理信息”（discoverHeaders）。编辑目标时需重新确认。服务名自动传递治理信息。
 
 内部 H2C 监听与 Redis 注册地址均为回环时，允许本机多进程自动同步亲和快照。管理地址与远程注册场景继续拒绝自动发布回环地址。
+
+### macOS launchd 套接字激活
+
+使用包含命名套接字支持的 Service 构建（darwin、CGO_ENABLED=1）。参考 scripts/launchd.plist，替换程序路径、工作目录和 Label。将 service.Listen 配置为 `0.0.0.0:80,http|0.0.0.0:443,https`，将 gateway.AdminListen 配置为 `0.0.0.0:81`。SERVICE_LAUNCHD 中的地址必须与 Listen 完全一致，每个名称对应一个 TCP 套接字。未映射端口照常监听。业务和管理端口均监听全部 IPv4 接口，请通过防火墙限制管理访问。
+
+将 plist 放在当前用户的 ~/Library/LaunchAgents 下，以 launchctl bootstrap gui/$(id -u) 加载文件。更新时原子替换可执行文件，向原进程发送 SIGTERM，KeepAlive 会启动新版本。退出登录后用户代理不再提供服务。卸载时用 launchctl bootout 移除任务，恢复原监听配置。请勿使用不含套接字支持的旧版本直接替换。
+
+在此模式下，单机进程部署使用独立进程组。Gateway 正常退出时保留已托管进程。新实例依据受保护的记录核对发布修订号、用户、PID、进程组、启动时间与可执行文件路径，通过内核退出事件继续监控。更新前等待发布任务结束，保留原数据目录和密钥。需要停止下游时先在部署管理中停用。此行为不适用于普通启动。
+
+已接收的 HTTP 请求在停机期限内排空，新连接在监听队列中等待。长流、升级连接、超过停机期限的请求及队列溢出不保证连续。不能对非幂等请求自动重放。
+
+证书列表 info.fingerprint 为叶证书 DER 的 SHA-256 十六进制摘要。保存和删除可传 ifFingerprint，在持锁状态下与 revision 一起核对，冲突返回 409。
+
+### 调用授权热更新
+
+受管本机进程采用新版 Service 且已启动 Discover 时，Gateway 根据已发布的被调用方授权，向每个调用实例的私有 Unix 套接字推送托管 Calls。调用方首次升级需重启一次以启用套接字。授权草稿不触发更新，发布未完成时沿用上一成功版本。最多并发 8 个实例，成功后按目标和密钥指纹去重，失败在后续部署检查时重试。不会向 Discover Redis 发布调用令牌。
+
+此通道限同一受信任系统账号和独立的私有工作目录。直接使用 Discover 的程序需自行管理调用授权。
+
+跨主机 Docker 实例首次部署新版时挂载独立的控制套接字目录。Gateway 使用部署 SSH 密钥、固定主机指纹和受限部署账号，远端使用 curl 的 Unix socket 支持。调用凭证仅通过 SSH 标准输入传输。每 5 秒核对已发布授权，失败 10 秒后重试，每分钟重新投递一次以覆盖容器重启。未使用 Service 的程序不消费 Calls。旧容器需要重新发布以启用挂载。
+
+### 远程直接运行
+
+选择一台已校验 SSH 指纹的宿主机并勾选「直接运行」。本机由 Gateway 启动，远程 Linux 使用部署账号 docker 的 systemd 用户服务，运行应用无需 Docker 容器。部署账号需要可执行的私有主目录、用户总线、linger、tar、flock 和 Python 3（端口预检）。部署包需匹配宿主机平台。注册中心地址须能从目标主机访问。不要在不同信任域之间共用部署账号。
+
+启动命令采用前台模式，如 ./server 或带解释器声明和执行权限的 ./main.py，不创建后台子进程和 PID 文件。一个应用固定一台宿主机、一个实例，切换运行方式前先缩容至零。远程工作目录为 ~/.gateway-process/<应用标识>/work，标准输出写入 logs/console.log。新版本健康检查失败时尝试恢复前一版本，固定端口重启有短暂中断。
+
+全局正向代理默认关闭。通过管理页或管理员 GET/POST /api/v1/forward 读取和更新。开启后 HTTP/1.1 绝对地址请求及 CONNECT 在 Host 规则之前独立处理，两种方式可分别关闭。普通路径请求仍使用 Host。旧 Host 配置不迁移。目标端口须在 1–65535 内。ACL 可用 port 限制目标端口，proxy 区分 http、connect 和 reverse。ACL 可选，未命中时按默认策略处理。ACL 与限流先执行。上游 HTTP 代理可填写应用标识或主机名/IP 加端口，应用标识按请求从 Discover 选择实例。固定地址只用于可信 HTTP 代理，上游链路不额外提供 TLS。无可用实例返回 503，不直连目标。现有隧道保持原实例。Gateway 不解密隧道。

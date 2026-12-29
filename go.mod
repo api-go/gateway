@@ -7,7 +7,7 @@ require (
 	github.com/api-go/cast v1.5.9
 	github.com/api-go/config v1.5.10
 	github.com/api-go/crypto v1.5.11
-	github.com/api-go/discover v1.5.29
+	github.com/api-go/discover v1.5.30
 	github.com/api-go/encoding v1.5.9
 	github.com/api-go/file v1.5.11
 	github.com/api-go/http v1.5.20
@@ -16,7 +16,7 @@ require (
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.26
 	github.com/api-go/safe v1.5.6
-	github.com/api-go/service v1.5.65
+	github.com/api-go/service v1.5.66
 	github.com/api-go/shell v1.5.10
 	github.com/api-go/starter v1.5.18
 	github.com/api-go/task v1.5.18
@@ -25,6 +25,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	golang.org/x/crypto v0.52.0
 	golang.org/x/net v0.54.0
+	golang.org/x/sys v0.47.0
 	golang.org/x/term v0.43.0
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -69,7 +70,6 @@ require (
 	github.com/tdewolff/minify/v2 v2.24.17 // indirect
 	github.com/tdewolff/parse/v2 v2.8.16 // indirect
 	go.etcd.io/bbolt v1.4.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.37.0 // indirect
 	google.golang.org/protobuf v1.36.6 // indirect
 )

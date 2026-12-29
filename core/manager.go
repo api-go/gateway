@@ -35,6 +35,7 @@ const healthPath = "/healthz"
 const stateCAS = `local current=redis.call('GET',KEYS[1]) or ''; if current~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`
 
 type activeHosts struct {
+	forward      func(*service.Request, *service.Response) bool
 	hosts        map[string]HostRecord
 	adminIPACL   map[string]*ACL
 	adminPortACL map[string]*ACL
@@ -236,6 +237,9 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 		plain.Close()
 	}
 	if err == nil {
+		err = m.migrateACLState()
+	}
+	if err == nil {
 		err = m.applyLocked()
 	}
 	m.mu.Unlock()
@@ -246,6 +250,15 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	m.acme.Store(newCertificateManager(m, m.acmeSettingsLocked()))
 	server.SetCertificateProvider(func(info *tls.ClientHelloInfo) (*tls.Certificate, error) { return m.acme.Load().getCertificate(info) })
 	server.SetRequestGate(func(request *service.Request, response *service.Response) bool {
+		if request.Method == http.MethodConnect || request.URL.IsAbs() {
+			if a := m.active.Load(); a != nil && a.forward != nil {
+				return a.forward(request, response)
+			}
+			if request.Method == http.MethodConnect {
+				response.WriteHeader(403)
+				return true
+			}
+		}
 		// Keep the retired endpoint out of public ingress even for catch-all proxies.
 		if request.URL.Path == "/_discover/health" {
 			response.WriteHeader(http.StatusNotFound)
@@ -415,6 +428,10 @@ func (m *Manager) applyLocked() error {
 	}
 	registry := map[string]*service.PreparedHostPolicy{}
 	active := &activeHosts{hosts: map[string]HostRecord{}, adminIPACL: map[string]*ACL{}, adminPortACL: map[string]*ACL{}}
+	active.forward, err = m.prepareForward(m.state.Forward)
+	if err != nil {
+		return err
+	}
 	versions := map[string]int64{}
 	for id, record := range m.state.Hosts {
 		if record.Current == nil {
@@ -436,7 +453,7 @@ func (m *Manager) applyLocked() error {
 				}
 				var acl *ACL
 				if host.Enabled {
-					acl, err = NewACL(host.ACL)
+					acl, err = NewACLWithDefault(host.ACL, host.DefaultAction)
 					if err != nil {
 						return fmt.Errorf("Host %s: %w", id, err)
 					}
@@ -444,9 +461,9 @@ func (m *Manager) applyLocked() error {
 				active.adminPortACL[port] = acl
 				continue
 			}
-			if ip := net.ParseIP(strings.Trim(domain, "[]")); ip != nil && host.Enabled && len(host.ACL) != 0 {
+			if ip := net.ParseIP(strings.Trim(domain, "[]")); ip != nil && host.Enabled && (len(host.ACL) != 0 || host.DefaultAction == "deny") {
 				if adminACL == nil {
-					adminACL, err = NewACL(host.ACL)
+					adminACL, err = NewACLWithDefault(host.ACL, host.DefaultAction)
 					if err != nil {
 						return fmt.Errorf("Host %s: %w", id, err)
 					}
@@ -555,7 +572,7 @@ func (m *Manager) prepareHost(host Host, version int64) (*service.PreparedHostPo
 		}
 		policy.Certificate = &certificate
 	}
-	acl, err := compileACL(host.ACL)
+	acl, err := compileACL(host.ACL, host.DefaultAction)
 	if err != nil {
 		return nil, err
 	}
@@ -687,6 +704,7 @@ func (m *Manager) SaveDraft(host Host, expected int64, actor string) (HostRecord
 		}
 	}
 	record.Revision++
+	host.ACL, _ = orderedACL(host.ACL)
 	record.Draft = host
 	next.Hosts[host.ID] = record
 	addAudit(&next, Event{Type: "draft", HostID: host.ID, Actor: actor, Action: "save"})

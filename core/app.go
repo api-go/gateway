@@ -12,6 +12,7 @@ import (
 	redisDriver "github.com/gomodule/redigo/redis"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -47,8 +48,23 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 		return err
 	}
 	g.manager = manager
+	// Reattach before accepting management requests, including stop and upgrade.
+	if os.Getenv("SERVICE_LAUNCHD") != "" && manager.rd == nil {
+		if state, _, err := manager.loadDeployments(); err == nil {
+			for id, r := range state.Releases {
+				if r.Done && r.Error == "" && r.App.Image == "process" && len(r.Nodes) == 1 && r.Nodes[0].localProcess() {
+					if p := manager.adoptProcess(r); p != nil {
+						if manager.processes.running == nil {
+							manager.processes.running = map[string]*managedProcess{}
+						}
+						manager.processes.running[id] = p
+					}
+				}
+			}
+		}
+	}
 	if !manager.config.AdminDisabled {
-		listener, err := net.Listen("tcp", manager.config.AdminListen)
+		listener, err := service.ListenTCP(manager.config.AdminListen)
 		if err != nil {
 			manager.Close()
 			return err
@@ -68,6 +84,11 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 	var syncAddress net.Addr
 	if g.adminListener != nil {
 		syncAddress = g.adminListener.Addr()
+	}
+	// A standalone Gateway may subscribe to a deployment registry without
+	// migrating its configuration database to that Redis instance.
+	if service.DefaultServer.Config.Register == "" && os.Getenv("DISCOVER_REGISTRY") == "" {
+		service.DefaultServer.Config.Register = deploymentRegistryURL(manager.config.DeploymentRegistry)
 	}
 	if err := service.DefaultServer.Start(ctx, logger); err != nil {
 		if g.admin != nil {
@@ -168,6 +189,7 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 			task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})
 		g.scheduler.Add("gateway-deployment-endpoints", "@every 5s", manager.refreshDeploymentInstanceEndpoints,
 			task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})
+		g.scheduler.Add("gateway-deployment-calls", "@every 5s", manager.syncRemoteCalls, task.Config{Policy: task.PolicySkip, Timeout: time.Minute, SuppressSuccessLog: true})
 		g.scheduler.Add("gateway-deployment-rollout", "@every 5s", func(ctx context.Context) error {
 			return manager.runDeploymentWorker(ctx)
 		}, task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Minute, SuppressSuccessLog: true})

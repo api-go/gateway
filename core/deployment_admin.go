@@ -630,6 +630,22 @@ func (m *Manager) handleDeploymentAdmin(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 		}
+	case r.Method == http.MethodPost && r.URL.Path == "/api/deployment/nodes/port":
+		in, e := deploymentInput[struct {
+			ID   string
+			Port int
+		}](w, r)
+		if e != nil {
+			err = e
+			break
+		}
+		port, e := m.availableProcessPort(r.Context(), in.ID, in.Port)
+		if e != nil {
+			err = e
+			break
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"port": port})
+		return
 	case r.Method == http.MethodPost && r.URL.Path == "/api/deployment/nodes/check":
 		var input struct{ ID string }
 		input, err = deploymentInput[struct{ ID string }](w, r)
@@ -790,6 +806,9 @@ command -v docker >/dev/null || { apt-get update && apt-get install -y docker.io
 getent group docker >/dev/null || groupadd --system docker
 id docker >/dev/null 2>&1 || useradd --system --gid docker --create-home --shell /bin/sh docker
 usermod -aG docker docker
+command -v python3 >/dev/null || { apt-get update && apt-get install -y python3; }
+loginctl enable-linger docker
+systemctl start "user@$(id -u docker).service"
 home="$(getent passwd docker | cut -d: -f6)"
 group="$(id -gn docker)"
 install -d -m 700 -o docker -g "$group" "$home/.ssh"
@@ -834,5 +853,5 @@ func (m *Manager) checkDeploymentNode(ctx context.Context, id string) error {
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
-	return deploymentExec(client, nil, "docker", "info", "--format", "{{.ServerVersion}}")
+	return deploymentExec(client, nil, "sh", "-c", `docker info >/dev/null 2>&1 || { export XDG_RUNTIME_DIR="/run/user/$(id -u)"; systemctl --user show-environment >/dev/null; }`)
 }

@@ -26,28 +26,91 @@ func (app deploymentApp) validateProcess() error {
 	if app.Image != "process" {
 		return nil
 	}
-	if app.Tag == "" || !app.Pinned || len(app.Nodes) != 1 || app.Nodes[0] != processNodeID || len(app.Command) == 0 || !deploymentNameValid(strings.TrimPrefix(app.Command[0], "./")) || len(app.Mounts) > 0 || app.Service != "" || app.MaxReplicas > 1 {
-		return errors.New("local process requires a ZIP, a root executable and a single pinned local node")
+	if app.Tag == "" || !app.Pinned || len(app.Nodes) != 1 || !deploymentNameValid(app.Nodes[0]) || len(app.Command) == 0 || !deploymentNameValid(strings.TrimPrefix(app.Command[0], "./")) || len(app.Mounts) > 0 || app.MaxReplicas > 1 {
+		return errors.New("direct execution requires a ZIP, a root executable and one pinned host")
+	}
+	if app.Service != "" && !deploymentNameValid(app.Service) {
+		return errors.New("invalid local Discover service name")
 	}
 	for _, p := range app.Ports {
 		if p.Container != 0 {
 			return errors.New("local processes use direct listener ports")
 		}
 	}
+	if raw, ok := app.Files["env.yaml"]; ok {
+		if _, err := readDeploymentYAML(raw); err != nil {
+			return err
+		}
+	}
 	for name := range app.Files {
-		if name != "process.env" {
-			return errors.New("only process.env is supported as local process configuration")
+		if name != "process.env" && name != "env.yaml" {
+			return errors.New("local process configuration requires env.yaml or process.env")
 		}
 	}
 	return nil
 }
 
+// Keep local configuration in the private instance directory, outside the immutable ZIP.
+func installProcessConfig(dir string, app deploymentApp) error {
+	const header = "# Managed by Gateway. Edit the deployment configuration.\n"
+	path := filepath.Join(dir, "env.yaml")
+	raw, enabled := app.Files["env.yaml"]
+	enabled = enabled && !app.EnvTemplate
+	if info, e := os.Lstat(path); e == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("unsafe local configuration path")
+		}
+		previous, e := file.Read(path)
+		if e != nil {
+			return e
+		}
+		if !strings.HasPrefix(previous, header) {
+			if !enabled {
+				return nil
+			}
+			return errors.New("unmanaged env.yaml already exists")
+		}
+		if !enabled {
+			return os.Remove(path)
+		}
+	} else if !os.IsNotExist(e) {
+		return e
+	}
+	if !enabled {
+		return nil
+	}
+	if _, e := readDeploymentYAML(raw); e != nil {
+		return e
+	}
+	tmp, e := os.CreateTemp(dir, ".gateway-config-*")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(tmp.Name())
+	if _, e = tmp.WriteString(header + raw); e != nil {
+		tmp.Close()
+		return e
+	}
+	if e = tmp.Close(); e != nil {
+		return e
+	}
+	return file.Move(tmp.Name(), path)
+}
+
 type managedProcess struct {
-	cmd     *exec.Cmd
-	done    chan struct{}
-	release deploymentRelease
+	callFailed   bool
+	appliedCalls map[string]string
+	preserve     bool
+	verify       func() bool
+	cmd          *exec.Cmd
+	done         chan struct{}
+	release      deploymentRelease
 }
 type processSet struct {
+	remote     map[remoteCallKey]*remoteCallState
+	grantMu    sync.Mutex
+	grantCache map[string]localGrant
+	grantError bool
 	sync.Mutex
 	closed  bool
 	running map[string]*managedProcess
@@ -66,7 +129,7 @@ func (p *managedProcess) alive() bool {
 	}
 }
 func (p *managedProcess) stop() {
-	if !p.alive() {
+	if !p.alive() || (p.verify != nil && !p.verify()) {
 		return
 	}
 	_ = p.cmd.Process.Signal(os.Interrupt)
@@ -75,6 +138,9 @@ func (p *managedProcess) stop() {
 	select {
 	case <-p.done:
 	case <-ctx.Done():
+		if p.verify != nil && !p.verify() {
+			return
+		}
 		_ = p.cmd.Process.Kill()
 		<-p.done
 	}
@@ -85,7 +151,9 @@ func (s *processSet) close() {
 	s.closed = true
 	var wg sync.WaitGroup
 	for _, p := range s.running {
-		wg.Go(p.stop)
+		if !p.preserve {
+			wg.Go(p.stop)
+		}
 	}
 	wg.Wait()
 }
@@ -123,6 +191,9 @@ func (m *Manager) processCommand(app deploymentApp, node deploymentNode) (*exec.
 	if e = file.Mkdir(filepath.Join(dir, "logs")); e != nil {
 		return nil, e
 	}
+	if e = installProcessConfig(dir, app); e != nil {
+		return nil, e
+	}
 	cmd := exec.Command(path, app.Command[1:]...)
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + dir, "DEPLOYMENT_NODE_IP=127.0.0.1", "DEPLOYMENT_INSTANCE_ID=" + node.InstanceID}
@@ -144,6 +215,9 @@ func (m *Manager) processCommand(app deploymentApp, node deploymentNode) (*exec.
 		v := app.runtimeEnv.Open()
 		defer v.Close()
 		cmd.Env = append(cmd.Env, strings.Split(strings.TrimSpace(string(v.Data)), "\n")...)
+	}
+	if app.Service != "" {
+		cmd.Env = append(cmd.Env, "GATEWAY_CALLS_SOCKET=1")
 	}
 	logPath := filepath.Join(dir, "logs", "service.log")
 	cmd.Env = append(cmd.Env, "FILE="+logPath, "LOG_FILE="+logPath)
@@ -174,6 +248,7 @@ func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *
 	defer out.Close()
 	cmd.Stdout = out
 	cmd.Stderr = out
+	prepareHandoff(cmd)
 	if e = cmd.Start(); e != nil {
 		return e
 	}
@@ -193,6 +268,10 @@ func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *
 	if e != nil || !p.alive() {
 		p.stop()
 		return errors.New("process failed health check; inspect application logs")
+	}
+	if e = m.rememberProcess(p); e != nil {
+		p.stop()
+		return e
 	}
 	node.Endpoint = endpoint
 	p.release.Nodes = []deploymentNode{*node}
@@ -246,6 +325,14 @@ func (m *Manager) restoreProcesses(ctx context.Context, state deploymentState) {
 		s := &m.processes
 		s.Lock()
 		p := s.running[id]
+		if p == nil && !s.closed {
+			if p = m.adoptProcess(r); p != nil {
+				if s.running == nil {
+					s.running = map[string]*managedProcess{}
+				}
+				s.running[id] = p
+			}
+		}
 		start := !s.closed && !p.alive() && (p == nil || r.App.AutoRestart) && time.Now().After(s.retries[id])
 		if start {
 			if s.retries == nil {

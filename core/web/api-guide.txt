@@ -26,7 +26,7 @@ POST /api/v1/restore {"host":{"id":"example"},"revision":回收站record.revisio
 POST /api/v1/purge {"host":{"id":"example"},"revision":回收站record.revision} 永久删除，仅作用于回收站
 恢复保留独立草稿；域名冲突或配置无效时拒绝，记录保留。永久删除无法从回收站恢复。
 
-Host 字段 id、domains（数组）、enabled、https、proxies、rewrites、statics、acl、limits。
+Host 字段 id、domains（数组）、enabled、https、proxies、rewrites、statics、defaultAction、acl、limits。
 名称由域名生成。https.mode=adaptive 自动匹配后台证书库，off 为 HTTP。
 代理 path=/* 匹配整站，/ 仅首页；to 为发现服务名或完整 http(s) URL。
 静态路径相对于网关工作目录。保存为完整替换，编辑时保留其他配置字段。
@@ -84,3 +84,10 @@ GET /api/v1/log-collector/recent?app=APP&from=UNIX_SECONDS&to=UNIX_SECONDS&limit
 Authorization: Bearer <Gateway API Key>
 
 需要「查询应用日志」权限。选定 Host 的 Key 仅允许查询这些已发布 Host 路由所指向的应用。可选 q 为搜索词，level 为 error 或 warning。field 与 value 组合执行精确字段查询，字段支持 traceid、userid、clientip、sessionid、deviceid。from 含起点、to 不含终点，范围不超过 26 小时。省略时间使用 UTC 当天。limit 最大 1000，partial 表示达到扫描边界。并发达到上限时返回 HTTP 429。应用日志正文已按日志框架规则处理，响应同时提供 JSON 文本和 ANSI 格式文本。
+
+直接运行使用 image=process、pinned=true、单个 nodes 成员及前台 command 数组。POST deployment/nodes/port {"id":"host-id","port":0} 查询空闲端口，非零值检查指定端口，不预留。
+管理员 GET /api/v1/forward 读取全局正向代理，POST 同一路径保存完整配置并热更新，revision 不匹配返回 409。示例 {"revision":0,"enabled":true,"backend":"proxy.example.org:3128","disableHTTP":false,"disableConnect":false,"defaultAction":"deny","acl":[],"limits":[]}。backend 支持 Discover 应用标识。ACL 与限流沿用 Host 规则结构，独立生效。未限制来源时所有可达客户端都能使用。
+
+Host 与正向代理的 defaultAction 支持 allow、deny，省略时允许。acl 按数组顺序执行，首条命中即决定结果，mode=observe 仅记录，enabled=false 跳过。管理 API 提交完整数组即可排序。每行 conditions 同时满足，未指定来源或目标代表任意。additionalValues 与 value 任意一个匹配即可。示例
+{"defaultAction":"deny","acl":[{"id":"office","enabled":true,"action":"allow","conditions":[{"source":"ip","operator":"cidr","value":"192.0.2.0/24"},{"source":"method","operator":"equals","value":"GET","additionalValues":["HEAD"]}]}]}
+迁移产生的 deny 行可能有 except 数组。编辑或重排请保留，命中例外只跳过该行。

@@ -1,13 +1,14 @@
 package gateway
 
 import (
-	"github.com/api-go/cast"
-	"github.com/api-go/safe"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"github.com/api-go/cast"
+	"github.com/api-go/safe"
 	"net"
 	"net/url"
 	"sort"
@@ -277,7 +278,7 @@ func libraryInfo(leaf *x509.Certificate) CertificateInfo {
 	for _, ip := range leaf.IPAddresses {
 		domains = append(domains, ip.String())
 	}
-	return CertificateInfo{State: state, Issuer: leaf.Issuer.String(), Domains: domains, Expires: leaf.NotAfter.UTC().Format(time.RFC3339)}
+	return CertificateInfo{Fingerprint: fmt.Sprintf("%x", sha256.Sum256(leaf.Raw)), State: state, Issuer: leaf.Issuer.String(), Domains: domains, Expires: leaf.NotAfter.UTC().Format(time.RFC3339)}
 }
 func (m *Manager) Certificates() []CertificateRecord {
 	m.mu.Lock()
@@ -306,7 +307,17 @@ func (m *Manager) Certificates() []CertificateRecord {
 	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
 	return result
 }
+func matchesLeaf(entry CertificateRecord, expected string) bool {
+	if expected == "" {
+		return true
+	}
+	block, _ := pem.Decode([]byte(entry.Certificate))
+	return entry.Mode == "upload" && block != nil && fmt.Sprintf("%x", sha256.Sum256(block.Bytes)) == expected
+}
 func (m *Manager) SaveCertificate(entry CertificateRecord, key []byte, expected int64, actor string) (CertificateRecord, error) {
+	return m.saveCertificateIf(entry, key, expected, actor, "")
+}
+func (m *Manager) saveCertificateIf(entry CertificateRecord, key []byte, expected int64, actor, fingerprint string) (CertificateRecord, error) {
 	defer safe.ZeroMemory(key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -314,7 +325,7 @@ func (m *Manager) SaveCertificate(entry CertificateRecord, key []byte, expected 
 		return CertificateRecord{}, err
 	}
 	old, exists := m.state.Certificates[entry.ID]
-	if exists && old.Revision != expected || !exists && expected != 0 {
+	if !matchesLeaf(old, fingerprint) || exists && old.Revision != expected || !exists && expected != 0 {
 		return CertificateRecord{}, ErrConflict
 	}
 	if entry.ID == "" || len(entry.ID) > 80 || strings.ContainsAny(entry.ID, "/:* \t\r\n") {
@@ -392,13 +403,16 @@ func (m *Manager) SaveCertificate(entry CertificateRecord, key []byte, expected 
 	return entry, nil
 }
 func (m *Manager) DeleteCertificate(id string, expected int64, actor string) error {
+	return m.deleteCertificateIf(id, expected, actor, "")
+}
+func (m *Manager) deleteCertificateIf(id string, expected int64, actor, fingerprint string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.loadLocked(); err != nil {
 		return err
 	}
 	entry, exists := m.state.Certificates[id]
-	if !exists || entry.Revision != expected {
+	if !exists || entry.Revision != expected || !matchesLeaf(entry, fingerprint) {
 		return ErrConflict
 	}
 	next := cloneState(m.state)

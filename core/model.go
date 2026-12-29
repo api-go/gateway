@@ -73,6 +73,7 @@ type Host struct {
 	Proxies       []service.ProxyRule
 	Rewrites      []service.RewriteRule
 	Statics       map[string]string
+	DefaultAction string
 	ACL           []ACLRule
 	Limits        []LimitRule
 }
@@ -84,10 +85,11 @@ type HTTPSConfig struct {
 	SealedKey   string // AES-GCM encrypted private PEM; never returned by management API.
 }
 type MatchCondition struct {
-	Source   string // path, ip, ua, method, header, cookie, session, host
-	Name     string // Required for header/cookie; optional Session cookie/header name.
-	Operator string // equals, prefix, contains, regex, cidr, exists
-	Value    string
+	AdditionalValues []string
+	Source           string // path, ip, ua, method, header, cookie, session, host
+	Name             string // Required for header/cookie; optional Session cookie/header name.
+	Operator         string // equals, prefix, contains, regex, cidr, exists
+	Value            string
 }
 type GroupDimension struct {
 	Source string
@@ -139,6 +141,7 @@ type Event struct {
 	Version int64
 }
 type State struct {
+	Forward       ForwardConfig
 	AlertChannels map[string]AlertChannel
 	APIKeys       map[string]APIKey
 	Format        int
@@ -239,6 +242,9 @@ func validateHost(host Host) error {
 	if err != nil {
 		return err
 	}
+	if err := validateDefault(host.DefaultAction); err != nil {
+		return err
+	}
 	if err := validateACL(host.ACL); err != nil {
 		return err
 	}
@@ -256,7 +262,7 @@ func validateHost(host Host) error {
 }
 func validateSource(source, name string) error {
 	switch source {
-	case "host", "path", "ip", "ua", "method", "session":
+	case "host", "port", "proxy", "path", "ip", "ua", "method", "session":
 	case "header", "cookie":
 		if name == "" || len(name) > 128 || strings.ContainsAny(name, "\r\n :") {
 			return fmt.Errorf("invalid header/cookie name")
@@ -309,8 +315,9 @@ func validPreviewURL(path string) bool {
 
 // CertificateInfo contains public status only. Auto mode remains pending until the first HTTPS handshake.
 type CertificateInfo struct {
-	State   string
-	Issuer  string
-	Domains []string
-	Expires string
+	Fingerprint string
+	State       string
+	Issuer      string
+	Domains     []string
+	Expires     string
 }

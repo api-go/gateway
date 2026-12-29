@@ -258,7 +258,7 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		m.handleMonitor(w, r, func(id string) bool { return id != "" && keyAllows(key, "read", id) })
 		return
-	case "keys", "keys/create", "keys/update", "keys/revoke", "keys/copy", "certificates", "acme", "certificates/save", "certificates/delete", "certificates/issue",
+	case "forward", "keys", "keys/create", "keys/update", "keys/revoke", "keys/copy", "certificates", "acme", "certificates/save", "certificates/delete", "certificates/issue",
 		"events", "services", "settings", "export", "registry", "alerts", "alerts/save", "alerts/delete", "alerts/test",
 		"check-host", "upstream-test", "monitor-test", "certificate":
 		http.Error(w, "admin permission required", 403)

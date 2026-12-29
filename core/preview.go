@@ -1,8 +1,8 @@
 package gateway
 
 import (
-	"github.com/api-go/service"
 	"fmt"
+	"github.com/api-go/service"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -102,7 +102,7 @@ func (m *Manager) preview(input PreviewInput, checkACL bool) (PreviewResult, err
 	}
 	wrapped := service.NewRequest(request)
 	if checkACL {
-		acl, err := compileACL(input.Host.ACL)
+		acl, err := compileACL(input.Host.ACL, input.Host.DefaultAction)
 		if err != nil {
 			return result, err
 		}

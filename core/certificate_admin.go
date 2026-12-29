@@ -1,18 +1,19 @@
 package gateway
 
 import (
-	"github.com/api-go/safe"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/api-go/safe"
 	"net/http"
 )
 
 type certificateInput struct {
-	Certificate CertificateRecord
-	Key         string
-	Revision    int64
-	Settings    ACMESettings
+	IfFingerprint string
+	Certificate   CertificateRecord
+	Key           string
+	Revision      int64
+	Settings      ACMESettings
 }
 
 func (m *Manager) handleCertificateLibrary(w http.ResponseWriter, r *http.Request, actor string) {
@@ -44,9 +45,9 @@ func (m *Manager) handleCertificateLibrary(w http.ResponseWriter, r *http.Reques
 	case "/api/certificates/save":
 		key := []byte(input.Key)
 		defer safe.ZeroMemory(key)
-		result, err = m.SaveCertificate(input.Certificate, key, input.Revision, actor)
+		result, err = m.saveCertificateIf(input.Certificate, key, input.Revision, actor, input.IfFingerprint)
 	case "/api/certificates/delete":
-		err = m.DeleteCertificate(input.Certificate.ID, input.Revision, actor)
+		err = m.deleteCertificateIf(input.Certificate.ID, input.Revision, actor, input.IfFingerprint)
 	case "/api/acme":
 		err = m.SetACMESettings(input.Settings, input.Revision)
 	case "/api/certificates/issue":

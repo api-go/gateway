@@ -70,6 +70,9 @@ func (m *Manager) runDeploymentStep(ctx context.Context) error {
 		return nil
 	}
 	m.restoreProcesses(ctx, state)
+	if m.rd == nil {
+		m.syncLocalCalls(ctx, state)
+	}
 	ids := make([]string, 0, len(state.Releases))
 	for id, release := range state.Releases {
 		if !release.Done && release.Error == "" {

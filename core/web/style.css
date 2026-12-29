@@ -103,3 +103,84 @@ main>header{flex-wrap:wrap}
 #app .badge:not(.good):not(.bad):not(.warn) {color:var(--ink)}
 
 .route-row .relay-option{grid-column:1/-1;font-size:12px}
+
+#forwardPage{display:flex;flex-direction:column;min-height:0;height:100%;overflow:auto}
+.fp-bar,.fp-heading,.fp-methods{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.fp-bar{padding:.7rem 1rem;border-bottom:1px solid var(--line)}
+#fpStatus{margin-left:auto;overflow-wrap:anywhere}
+#fpConfig{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;border:0;margin:0;padding:1rem}
+.fp-settings,.fp-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.fp-settings{align-items:end;margin-bottom:.5rem}
+.fp-methods{min-height:2.4rem}
+.fp-columns{flex:1;min-height:0}
+.fp-columns>section{display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid var(--line);border-radius:.6rem;padding:1rem}
+.fp-heading{justify-content:space-between;margin-bottom:.5rem}
+.fp-heading h3{margin:0;font-size:1rem}
+.fp-heading span{color:var(--muted);font-weight:400}
+.fp-list{overflow:auto;min-height:0;flex:1;container-type:inline-size}
+.fp-empty{padding:2.5rem .75rem;text-align:center;background:var(--bs-tertiary-bg);border-radius:.5rem}
+.fp-empty p{font-size:.875rem;color:var(--muted);margin:.5rem 0 0}
+@container (max-width:520px){.fp-list .rule-summary{align-items:stretch;flex-direction:column;gap:.6rem}.fp-list .actions{align-self:end}}
+@media(max-width:820px),(max-height:550px){#fpConfig{min-height:auto}.fp-columns,.fp-settings{grid-template-columns:1fr}.fp-list{flex:auto;max-height:55vh}}
+@media(min-width:768px){.condition-row.acl-no-name{grid-template-columns:1fr 1fr 1.4fr 32px}}
+codeeditor.gateway-code.code-editor-root{display:flex;min-width:0;width:100%;height:16rem;overflow:hidden;cursor:text;text-align:left}
+textarea[data-code][hidden]{display:none!important}
+#deploymentFileContent+.gateway-code{height:100%;min-height:16rem;flex:1}
+#previewHeaders+.gateway-code,#previewCookies+.gateway-code{height:10rem}
+.acl-position,.acl-values>div,.acl-condition{display:flex;align-items:center;gap:.45rem}
+.acl-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:.65rem;padding:.7rem 0;border-top:1px solid var(--line);font-size:.875rem}
+.acl-row.acl-drop{outline:2px solid var(--accent)}
+.acl-position{cursor:grab;white-space:nowrap}
+.acl-position button,.acl-row button{padding:.25rem .45rem}
+.acl-sides{display:grid;gap:.5rem;grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere}
+.acl-sides small{display:block;color:var(--muted)}
+.acl-policy section,.acl-policy details{padding:.9rem 0;border-top:1px solid var(--line)}
+.acl-condition{align-items:flex-start;margin-top:.5rem}
+.acl-condition>*{min-width:0}
+.acl-condition>select,.acl-condition>input{width:20%}
+.acl-values{flex:1}
+.acl-values>div+div{margin-top:.35rem}
+.acl-values input{min-width:0}
+
+@container(max-width:680px){.acl-row{grid-template-columns:auto 1fr auto}.acl-sides{grid-area:2/1/3/4}.acl-row .actions{justify-self:end}}
+@media(max-width:680px){.acl-condition{flex-wrap:wrap}.acl-condition>select,.acl-condition>input{width:45%}.acl-values{flex-basis:75%}}
+/* ACL lists use the same first row in the Host dialog and forward proxy panel. */
+.acl-list{container-type:inline-size;min-width:0;border:1px solid var(--line);border-radius:.55rem;margin-top:.85rem}
+.acl-default,.acl-row{padding:.8rem 1rem;gap:1rem}
+.acl-default{display:grid;grid-template-columns:auto 1fr auto;align-items:center;position:sticky;top:0;z-index:1;background:var(--bs-tertiary-bg);font-size:.9rem}
+.acl-default span{font-size:.83rem;color:var(--bs-secondary-color)}
+.acl-default select{min-width:6.5rem;width:auto}
+.acl-state,.acl-row .actions,.rule-summary .actions{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.acl-state{color:var(--bs-secondary-color)}
+.acl-row button,.rule-summary .actions button,.fp-heading button,.fp-bar button,.acl-condition button{white-space:nowrap;border-radius:.35rem}
+.acl-row .actions button,.rule-summary .actions button{padding:.32rem .65rem}
+.acl-position button{border:0;background:transparent}
+.acl-position span{color:var(--bs-secondary-color)}
+.acl-sides small{margin-bottom:.18rem;color:var(--bs-secondary-color)}
+#forwardPage .fp-bar label,#fpConfig label,#ruleEditorBody label,#fpConfig .fp-settings strong{color:var(--bs-body-color);font-size:.875rem;line-height:1.45;min-width:0}
+#fpConfig label:not(.check),#ruleEditorBody label:not(.check){display:flex;flex-direction:column;align-items:stretch;gap:.42rem}
+#fpConfig .fp-methods{gap:1.35rem;margin-top:.42rem}
+#fpConfig .fp-settings{align-items:start;gap:1.5rem}
+#fpConfig .fp-settings strong{display:block;font-weight:400}
+#fpConfig .fp-heading{margin-bottom:.85rem}
+#fpConfig .fp-heading h3 span{margin-left:.25rem}
+#fpConfig .fp-list .rule-summary{margin:0 0 .85rem}
+#ruleEditorBody{padding-top:1rem}
+#ruleSaveHint{margin:0 0 1rem}
+#ruleEditorBody .acl-policy>p{margin:0 0 1rem}
+#ruleEditorBody .acl-policy section,#ruleEditorBody .acl-policy details{padding:1.1rem 0}
+#ruleEditorBody .acl-policy .fp-heading{margin:0 0 .65rem}
+#ruleEditorBody .acl-action{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(12rem,1.5fr) auto;align-items:end;gap:1.3rem}
+#ruleEditorBody .acl-action .check{min-height:2.45rem;gap:.55rem;flex-wrap:nowrap;white-space:nowrap}
+#ruleEditorBody .acl-policy details[open]{display:block;min-width:0}
+#ruleEditorBody .acl-policy summary{cursor:pointer;font-weight:600}
+#ruleEditorBody .acl-code{display:block;margin:1rem 0;width:100%;min-width:0}
+#ruleEditorBody .acl-code :is(codeeditor,textarea){width:100%;max-width:none;height:clamp(14rem,33vh,28rem)}
+#ruleEditorBody .acl-policy .acl-timeout{display:flex;flex-direction:row;align-items:center;gap:.85rem;margin:0 0 .8rem}
+#ruleEditorBody .acl-timeout input{width:7rem}
+#ruleEditorBody .limit-budget{gap:1rem;margin:1.25rem 0}
+#ruleEditorBody .limit-card{padding:1rem}
+#ruleEditorBody .limit-head{gap:1rem;flex-wrap:wrap}
+#ruleEditorBody .rule-label{margin:1.25rem 0 .65rem}
+@container(max-width:420px){.acl-default{grid-template-columns:1fr auto;gap:.25rem}.acl-default span{grid-area:2/1}.acl-default select{grid-area:1/2/3/3}.acl-row{grid-template-columns:1fr auto;gap:.6rem}.acl-sides{grid-area:2/1/3/3}.acl-row .actions{grid-column:1/-1}}
+@media(max-width:620px){#ruleEditorBody .acl-action{grid-template-columns:1fr;gap:.8rem}#ruleEditorBody .acl-action .check{min-height:auto}.acl-condition>.acl-values{min-width:0}.acl-condition{gap:.6rem}.acl-condition>select,.acl-condition>input{flex:1 1 40%}}

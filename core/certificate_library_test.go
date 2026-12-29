@@ -1,12 +1,6 @@
 package gateway_test
 
 import (
-	"github.com/api-go/cast"
-	"github.com/api-go/file"
-	"github.com/api-go/gateway/core"
-	"github.com/api-go/log"
-	"github.com/api-go/redis"
-	"github.com/api-go/service"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -15,6 +9,12 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"github.com/api-go/cast"
+	"github.com/api-go/file"
+	"github.com/api-go/gateway/core"
+	"github.com/api-go/log"
+	"github.com/api-go/redis"
+	"github.com/api-go/service"
 	"math/big"
 	"net/http/httptest"
 	"os"
@@ -168,6 +168,15 @@ func TestCertificateLibrarySettingsAndAdminAPI(t *testing.T) {
 	}
 	if r := adminRequest(t, handler, "/api/certificates", nil, cookie, ""); r.Code != 200 || strings.Contains(r.Body.String(), "PRIVATE KEY") {
 		t.Fatal(r.Code, r.Body.String())
+	}
+	if fp := m.Certificates()[0].Info.Fingerprint; len(fp) != 64 {
+		t.Fatal("missing leaf fingerprint")
+	}
+	guard := map[string]any{"certificate": gateway.CertificateRecord{ID: "shared"}, "revision": 1, "ifFingerprint": strings.Repeat("0", 64)}
+	for _, op := range []string{"delete", "save"} {
+		if r := adminRequest(t, handler, "/api/certificates/"+op, guard, cookie, csrf); r.Code != 409 {
+			t.Fatalf("%s accepted incorrect fingerprint: %d", op, r.Code)
+		}
 	}
 	if _, err := m.SaveCertificate(gateway.CertificateRecord{ID: "shared", Mode: "auto", Domains: []string{"*.example.test"}}, nil, 1, "test"); err == nil {
 		t.Fatal("HTTP01 wildcard accepted")

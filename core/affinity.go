@@ -20,9 +20,10 @@ type affinityRequest struct {
 }
 
 var affinityInstall sync.Once
+var gatewayBalancer = &affinityBalancer{}
 
 func installAffinityBalancer() {
-	affinityInstall.Do(func() { discover.SetLoadBalancer(&affinityBalancer{}) })
+	affinityInstall.Do(func() { discover.SetLoadBalancer(gatewayBalancer) })
 }
 
 type affinityBalancer struct {

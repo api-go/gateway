@@ -438,3 +438,7 @@ dialog .table-scroll {max-height:52dvh}
 #deploymentDelete{margin-right:auto;color:#b42318;border:1px solid #d99b97;background:transparent}
 #deploymentDelete:hover{background:#b42318;color:white}
 #deploymentDelete[hidden]{display:none}
+.deployment-app-dialog label.runtime-check{display:inline-flex;align-items:center;align-self:center;gap:.5rem;margin:0;white-space:nowrap;font-size:.9rem;font-weight:400}
+.deployment-app-dialog .runtime-check input[type=checkbox]{width:1rem;height:1rem;margin:0;flex:none}
+.deployment-form-group legend .runtime-check{margin-inline-start:.9rem}
+#dockerImageField[hidden]{display:none}

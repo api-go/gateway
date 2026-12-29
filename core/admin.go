@@ -253,7 +253,7 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 	case "/api/deployment/resources":
 		m.handleDeploymentResources(writer, request)
 		return
-	case "/api/deployment", "/api/deployment/nodes", "/api/deployment/nodes/install", "/api/deployment/nodes/name", "/api/deployment/nodes/capacity", "/api/deployment/relations", "/api/deployment/nodes/check", "/api/deployment/apps", "/api/deployment/publish":
+	case "/api/deployment", "/api/deployment/nodes", "/api/deployment/nodes/install", "/api/deployment/nodes/name", "/api/deployment/nodes/capacity", "/api/deployment/relations", "/api/deployment/nodes/port", "/api/deployment/nodes/check", "/api/deployment/apps", "/api/deployment/publish":
 		m.handleDeploymentAdmin(writer, request)
 		return
 	case "/api/deployment/versions", "/api/deployment/versions/diff":
@@ -322,6 +322,9 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 			return
 		}
 		writeJSON(writer, 200, m.Settings())
+		return
+	case "/api/forward":
+		m.forwardAPI(writer, request, actor)
 		return
 	case "/api/export":
 		if request.Method != "GET" {

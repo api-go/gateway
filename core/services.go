@@ -15,6 +15,9 @@ type ServiceStatus struct {
 func (m *Manager) Services() []ServiceStatus {
 	m.mu.Lock()
 	names := map[string]bool{}
+	if f := m.state.Forward; f.Enabled && deploymentNameValid(f.Backend) {
+		names[f.Backend] = true
+	}
 	for _, record := range m.state.Hosts {
 		hosts := []Host{record.Draft}
 		if record.Current != nil {
@@ -33,6 +36,13 @@ func (m *Manager) Services() []ServiceStatus {
 		}
 	}
 	m.mu.Unlock()
+	if registered, err := m.registryView(); err == nil {
+		for _, item := range registered {
+			if !item.Self && deploymentNameValid(item.Name) {
+				names[item.Name] = true
+			}
+		}
+	}
 	result := make([]ServiceStatus, 0, len(names))
 	for name := range names {
 		nodes := discover.GetAppNodes(name)

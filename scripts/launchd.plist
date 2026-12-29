@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>org.example.gateway</string>
+<key>ProgramArguments</key><array><string>/opt/gateway/gw</string></array>
+<key>WorkingDirectory</key><string>/opt/gateway</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>Umask</key><integer>63</integer>
+<key>EnvironmentVariables</key><dict>
+<key>SERVICE_LAUNCHD</key><string>0.0.0.0:80=HTTP,0.0.0.0:443=HTTPS,0.0.0.0:81=Admin</string>
+</dict>
+<key>Sockets</key><dict>
+<key>Admin</key><dict>
+<key>SockFamily</key><string>IPv4</string>
+<key>SockType</key><string>stream</string>
+<key>SockNodeName</key><string>0.0.0.0</string>
+<key>SockServiceName</key><string>81</string>
+</dict>
+<key>HTTP</key><dict>
+<key>SockFamily</key><string>IPv4</string>
+<key>SockType</key><string>stream</string>
+<key>SockNodeName</key><string>0.0.0.0</string>
+<key>SockServiceName</key><string>80</string>
+</dict>
+<key>HTTPS</key><dict>
+<key>SockFamily</key><string>IPv4</string>
+<key>SockType</key><string>stream</string>
+<key>SockNodeName</key><string>0.0.0.0</string>
+<key>SockServiceName</key><string>443</string>
+</dict>
+</dict></dict></plist>

@@ -1,4 +1,6 @@
-# Gateway v1.5.44
+# Gateway v1.5.46
+
+Built with Service v1.5.66 and Discover v1.5.30. Supports Docker and supervised foreground processes.
 
 In the service graph and list, select a red count to inspect current probe failures, calls and error logs. The latest failed release has a separate history button with its time, nodes and error. It does not count as a live alert. A failed deployment without probe data does not inherit a shared service’s online count. The `canceled` count leaves call health unchanged.
 
@@ -51,33 +53,23 @@ Upgrade all cluster writers before using trash; older binaries do not preserve t
 
 Set `HealthHostID: gateway-probe` in `gateway.yaml` to serve local `GET /healthz` on the published, enabled Host with ID `gateway-probe`. Requests use that Host's domains and pass through its ACL and rate limits before receiving `200 OK`. Use an exact `/healthz` ACL scope to configure access. An empty ID disables the local endpoint. Other Hosts route `/healthz` according to their own rules. Gateway ingress returns `404` for `/_discover/health`.
 
-`Host.ACL []ACLRule` uses Scope (AND conditions) and Allow (OR alternatives). A matched scope denies by default; no scope match allows. Empty Scope protects the entire Host; empty Allow denies everything in that scope. Every overlapping scope must pass, independently of order. Allowed requests still pass through rate limits.
-
-The editor requires no policy name or ordering. It generates summaries from scope/parameters and supports bulk IP/CIDR input. Rate limits also display generated path/dimension/budget summaries. IDs are generated on save and remain stable; API clients retain response IDs on edits. Name is retained only for legacy compatibility.
+Hosts and the global forward proxy each have a DefaultAction (allow if absent). The first matching enabled enforce row wins. Observe rows record matches and continue. Drag or move rows to reorder. New rows suggest the opposite of the default. Publish Host drafts or save the forward proxy separately.
 
 ```yaml
+DefaultAction: deny
 ACL:
-  - Enabled: true
-    Scope:
-      - {Source: path, Operator: prefix, Value: /admin/}
-    Allow:
-      - Conditions:
-          - {Source: ip, Operator: cidr, Value: 192.168.10.0/24}
-      - Conditions:
-          - {Source: ip, Operator: equals, Value: 203.0.113.10}
+  - ID: office
+    Enabled: true
+    Action: allow
+    Conditions:
+      - {Source: ip, Operator: cidr, Value: 192.0.2.0/24}
+      - {Source: path, Operator: directory, Value: /admin}
+      - {Source: method, Operator: equals, Value: GET, AdditionalValues: [HEAD]}
 ```
 
-The ACL editor has no admin shortcut or preset path. ACL, routing, rate limits and affinity use summary lists with transactional add/edit dialogs; cancel/Escape preserves the original rule. Rule deletion has its own confirmation; Move to trash is available only in the configuration tab. Confirming a rule still requires saving and publishing the Host.
+Omit either source or destination to match any. All conditions must match, with any one of Value and AdditionalValues accepted per condition. Use ip, ua, header, cookie or session for sources and host, port, proxy, path or method for targets. Operators include equals, prefix, contains, regex, exists, directory for paths and cidr for IPs. Limits are 100 rows, 20 conditions per group and 100 values per condition. An optional boolean Script runs after conditions. False continues, errors deny and TimeoutMS defaults to 10 (1–100). The request includes host, path, method, ip, ua, session, headers and cookies. NewACLWithDefault selects the fallback explicitly. NewACL defaults to allow.
 
-For example, path operator directory with value /admin uses string comparisons cover /admin and /admin/... without matching /administrator or using regex. Plain prefix /admin/ matches only that prefix. Conditions support existing host/path/ip/ua/method/header/cookie/session sources and equals/prefix/directory/contains/regex/cidr/exists operators; directory is path-only. Paths use decoded ingress URL.Path. IP uses existing request.ClientIp() without changing ingress trust.
-
-Each ACLGrant has ANDed Conditions and an optional go/js Script predicate; grants are ORed. True satisfies that grant; false, exception, timeout or non-boolean output does not allow access, but another grant may. Native grants run before scripted grants. Script input copies expose host/path/method/ip/ua/session, canonical header-name to string-array maps, and cookie maps. Bodies are untouched. SafeMode, 16384-byte code limit, 10ms default TimeoutMS (1–100ms) and request cancellation apply. Client-supplied fields are not authentication by themselves.
-
-ACLRule fields: ID, Enabled, Scope, Allow, Mode (enforce default/observe). ACLGrant fields: Conditions, Script, TimeoutMS. Observe records only. Maximum 100 scopes, 100 grants per scope and 20 conditions per set. ACL runs before limits, rewrites, proxy/static responses and WebSocket handshakes; existing connections remain open.
-
-NewACL compiles a concurrent policy; ACL.Evaluate returns the final ACLDecision. Native evaluation uses no Redis or JS. Drafts, publication, rollback, restart and node sync retain policy. Public Preview evaluates ingress ACL; config checks, monitor routing and direct upstream probes do not. Script changes retain the administrator boundary; API keys may edit declarative conditions.
-
-The first development build's Action/Conditions/Script rules retain ordered compatibility. New scopes run first so legacy allow cannot bypass them. The editor converts only the provably equivalent two-rule allow→deny template; other legacy policies retain their semantics. Gateway remains L7-only; no L4 mode or system networking management is introduced.
+Startup converts Scope/Allow entries in active records, drafts, history, trash and the forward proxy into leading deny rows with Except grants. A matching exception skips just that row, preserving overlapping scopes. Existing action rows retain relative order. Protect the pre-migration backup in the data directory. Offline Redis snapshots are evaluated without writing shared state. Upgrade all instances together. Before downgrade stop writes and restore the prior authoritative configuration including Redis when applicable.
 
 ## Session affinity
 
@@ -248,7 +240,7 @@ Released dependencies select crypto v1.5.9. Shared Symmetric.Decrypt/DecryptByte
 
 Gateway enables compact ProxyLog for proxies instead of duplicate RequestLog. Static files and non-proxy ingress results retain request logs. Bounded redacted diagnostics describe failures, including streams failing after status 200, with the original RequestID as TraceID. `gateway log` defaults to -tail 100 -f and supports ranges, explicit files and JSON/raw output; logv formats stdin or restores .gz plus .dict. Retention removes expired data/dictionary pairs while preserving active files and unrelated backups. Log commands do not start gateway services.
 
-### Realtime log integration (unreleased, 2026-11-12)
+### Realtime log integration (2026-11-12)
 
 Released in v1.5.28 with published dependencies and no development replacements. File logs use paired .gz/.dict files; read through logv or embedded commands. Keep both files together; NoCompress retains plaintext.
 
@@ -309,3 +301,15 @@ Use GET /api/v1/deployment/versions?packages=1 to list reusable full ZIP manifes
 URL proxy rules (including private IP targets) omit Discover metadata by default. Enable discoverHeaders only for trusted destinations. Changing the target resets this option. Named services automatically relay metadata.
 
 Automatic affinity advertisement accepts a loopback internal H2C listener with a loopback Redis registry. The admin listener and remote registries remain excluded.
+
+### Managed deployments and socket activation
+
+Local process deployments may use a Discover service name. DeploymentRegistry lets a standalone Gateway subscribe to deployed services while keeping its local management database. For macOS with cgo, scripts/launchd.plist shows how to assign named listeners through SERVICE_LAUNCHD. Replace example paths and match each configured address exactly. A replacement Gateway verifies the process identity and release before adopting managed local processes. Connections beyond the shutdown deadline may close.
+
+Published grants are delivered to compatible Service instances over private Unix sockets. Remote deployments use the existing SSH identity, a pinned host fingerprint, a per-revision mount and curl on the host. Redeploy older instances once to enable delivery. The worker checks published grants every five seconds, retries failed deliveries after ten seconds and refreshes remote instances every minute. CertificateInfo.Fingerprint reports the SHA-256 digest of the leaf DER. Certificate changes can include ifFingerprint alongside the expected revision.
+
+### Remote foreground execution
+
+Pin a single process replica to a verified SSH host. Use a foreground command such as ./server or an executable script with a shebang. Gateway manages local processes. Remote Linux hosts require user systemd with lingering enabled for the docker deployment account, an executable home filesystem, tar, flock and Python 3 for port checks. The registry must be reachable from the host. Runtime data lives in ~/.gateway-process/<app>/work. A failed health check triggers restoration of the previous revision. Fixed ports may briefly interrupt service.
+
+Global forward proxying is off by default. Administrators can GET or POST /api/v1/forward. When enabled it handles absolute HTTP requests and CONNECT before Host rules, with separate optional ACLs and limits. Origin-form requests still use Host rules. Previous per-host settings are not migrated. Use port and proxy ACL conditions to restrict destination ports and distinguish http, connect and reverse. Select an upstream via Discover or supply a trusted host:port. The upstream proxy connection uses plain HTTP. The launchd example binds public listeners to all IPv4 interfaces including management (restrict admin access with a firewall). Each tunnel stays on the selected instance. ACL and rate limits apply before forwarding. Gateway does not decrypt tunnels.

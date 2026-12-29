@@ -3,6 +3,7 @@ const gatewayThemes=['system','light','dark'];
 const gatewayLanguages=['zh-CN','en'];
 const gatewayTitles={
   hosts:['Hosts','围绕一个 Host，管理路由、HTTPS 与请求额度。','Manage routes, HTTPS and request quotas.'],
+  forward:['正向代理','全局 HTTP 转发和 CONNECT 隧道','Global HTTP proxy and CONNECT tunnels','Forward proxy'],
   certificates:['证书','集中管理证书，每个域名自动选择有效证书。','Manage certificates and match them to domains.','Certificates'],
   events:['管理日志','查看变更记录，解释每一次限流决策。','Review changes and rate-limit decisions.','Audit log'],
   settings:['设置','查看节点、代理信任边界和管理员密码设置方式。','Review nodes, proxy trust and administrator password settings.','Settings'],

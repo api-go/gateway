@@ -54,7 +54,7 @@ func (m *Manager) ensureAdminPortHost(address net.Addr) error {
 		host := Host{
 			ID: id, Name: "管理端口 " + port, Domains: []string{domain}, Enabled: true,
 			HTTPS: HTTPSConfig{Mode: "off"},
-			ACL:   []ACLRule{{ID: adminPortBlockRule, Name: "屏蔽直连管理端口"}},
+			ACL:   []ACLRule{{ID: adminPortBlockRule, Action: "deny", Name: "屏蔽直连管理端口"}},
 		}
 		now := time.Now()
 		next := m.state

@@ -231,7 +231,7 @@ func TestACLScopeAPIKeyMayEditIPsButNotScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	host = saved.Draft
-	host.ACL[0].Allow = append([]gateway.ACLGrant{{Conditions: []gateway.MatchCondition{{Source: "ip", Operator: "equals", Value: "192.0.2.1"}}}}, host.ACL[0].Allow...)
+	host.ACL[0].Except = append([]gateway.ACLGrant{{Conditions: []gateway.MatchCondition{{Source: "ip", Operator: "equals", Value: "192.0.2.1"}}}}, host.ACL[0].Except...)
 	response := machineRequest(t, handler, "/api/v1/draft", cast.String(key["token"]), map[string]any{"host": host, "revision": saved.Revision})
 	if response.Code != 200 {
 		t.Fatal("IP edit incorrectly rejected due to script index", response.Code, response.Body.String())
@@ -240,7 +240,7 @@ func TestACLScopeAPIKeyMayEditIPsButNotScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host.ACL[0].Allow[1].Script = `function(r){return true;}`
+	host.ACL[0].Except[1].Script = `function(r){return true;}`
 	response = machineRequest(t, handler, "/api/v1/draft", cast.String(key["token"]), map[string]any{"host": host, "revision": updated.Revision})
 	if response.Code != 403 {
 		t.Fatal("API key edited script", response.Code)
