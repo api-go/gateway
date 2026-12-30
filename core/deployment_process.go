@@ -98,6 +98,7 @@ func installProcessConfig(dir string, app deploymentApp) error {
 }
 
 type managedProcess struct {
+	socket       *os.File
 	callFailed   bool
 	appliedCalls map[string]string
 	preserve     bool
@@ -133,6 +134,9 @@ func (p *managedProcess) stop() {
 		return
 	}
 	_ = p.cmd.Process.Signal(os.Interrupt)
+	p.waitStopped()
+}
+func (p *managedProcess) waitStopped() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(min(15, p.release.App.drainSeconds()))*time.Second)
 	defer cancel()
 	select {
@@ -166,6 +170,9 @@ func (m *Manager) stopProcess(id, revision string) {
 		return
 	}
 	p.stop()
+	if p.socket != nil {
+		p.socket.Close()
+	}
 	delete(s.running, id)
 }
 func (m *Manager) processCommand(app deploymentApp, node deploymentNode) (*exec.Cmd, error) {
@@ -229,7 +236,7 @@ func (m *Manager) processCommand(app deploymentApp, node deploymentNode) (*exec.
 	}
 	return cmd, nil
 }
-func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *deploymentNode) error {
+func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *deploymentNode, old *managedProcess) error {
 	app, e := m.deploymentRuntimeApp(r)
 	if e != nil {
 		return e
@@ -248,6 +255,16 @@ func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *
 	defer out.Close()
 	cmd.Stdout = out
 	cmd.Stderr = out
+	var x activation
+	defer func() {
+		if old != nil {
+			x.socket = nil
+		}
+		x.close()
+	}()
+	if e = x.prepare(cmd, app, old); e != nil {
+		return e
+	}
 	prepareHandoff(cmd)
 	if e = cmd.Start(); e != nil {
 		return e
@@ -264,6 +281,10 @@ func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *
 		case <-probe.Done():
 		}
 	}()
+	if e = x.transfer(probe, old, int(app.StartTimeout)); e != nil {
+		p.stop()
+		return e
+	}
 	endpoint, e := m.waitDeploymentHealth(probe, app, *node, nil)
 	if e != nil || !p.alive() {
 		p.stop()
@@ -278,6 +299,8 @@ func (m *Manager) launchProcess(ctx context.Context, r deploymentRelease, node *
 	if m.processes.running == nil {
 		m.processes.running = map[string]*managedProcess{}
 	}
+	p.socket = x.socket
+	x.socket = nil
 	m.processes.running[app.ID] = p
 	return nil
 }
@@ -295,6 +318,14 @@ func (m *Manager) rolloutProcess(ctx context.Context, r deploymentRelease, node 
 		}
 		return nil
 	}
+	var handoff *managedProcess
+	if old.alive() && old.socket != nil && activated(r.App) && old.release.App.Ports[0].Host == r.App.Ports[0].Host {
+		handoff = old
+	}
+	if handoff == nil && old != nil && old.socket != nil {
+		old.socket.Close()
+		old.socket = nil
+	}
 	if old == nil || !old.alive() {
 		for _, port := range r.App.Ports {
 			l, e := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port.Host))
@@ -304,11 +335,20 @@ func (m *Manager) rolloutProcess(ctx context.Context, r deploymentRelease, node 
 			l.Close()
 		}
 	}
-	old.stop()
-	if e := m.launchProcess(ctx, r, node); e != nil {
+	if handoff == nil {
+		old.stop()
+	}
+	if e := m.launchProcess(ctx, r, node, handoff); e != nil {
+		if old.alive() {
+			return e
+		}
+		if handoff != nil {
+			handoff.socket.Close()
+			handoff.socket = nil
+		}
 		if old != nil {
 			prev := *node
-			return errors.Join(e, m.launchProcess(ctx, old.release, &prev))
+			return errors.Join(e, m.launchProcess(ctx, old.release, &prev, nil))
 		}
 		return e
 	}

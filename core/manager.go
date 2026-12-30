@@ -41,6 +41,8 @@ type activeHosts struct {
 	adminPortACL map[string]*ACL
 }
 type Manager struct {
+	ingressRoots                  map[string]string
+	originPool                    *http.Transport
 	overview                      atomic.Pointer[deploymentOverviewCache]
 	registryCache                 registryViewCache
 	processes                     processSet
@@ -288,6 +290,7 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 		}
 		return false
 	})
+	m.configureOriginClient()
 	return m, nil
 }
 func privateWrite(name string, data []byte) error {
@@ -919,6 +922,9 @@ func (m *Manager) Nodes() []NodeStatus {
 	return nodes
 }
 func (m *Manager) Close() {
+	if m.originPool != nil {
+		m.originPool.CloseIdleConnections()
+	}
 	m.processes.close()
 	m.localLogs.close()
 	m.stopAffinitySync()

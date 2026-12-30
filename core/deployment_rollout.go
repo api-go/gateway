@@ -52,6 +52,9 @@ func (app deploymentApp) validate() error {
 	if app.StartTimeout < 0 || app.StartTimeout > 300 || app.DrainTimeout < 0 || app.DrainTimeout > 300 {
 		return errors.New("deployment timeouts must be at most 300 seconds")
 	}
+	if app.ID == ingressCaller || app.Service == ingressCaller {
+		return errors.New("reserved ingress caller identity")
+	}
 	for caller, level := range app.Callers {
 		if !deploymentNameValid(caller) || caller == app.ID || caller == app.Service || level < 1 {
 			return errors.New("invalid service caller or authorization level")

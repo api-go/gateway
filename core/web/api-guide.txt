@@ -91,3 +91,5 @@ Authorization: Bearer <Gateway API Key>
 Host 与正向代理的 defaultAction 支持 allow、deny，省略时允许。acl 按数组顺序执行，首条命中即决定结果，mode=observe 仅记录，enabled=false 跳过。管理 API 提交完整数组即可排序。每行 conditions 同时满足，未指定来源或目标代表任意。additionalValues 与 value 任意一个匹配即可。示例
 {"defaultAction":"deny","acl":[{"id":"office","enabled":true,"action":"allow","conditions":[{"source":"ip","operator":"cidr","value":"192.0.2.0/24"},{"source":"method","operator":"equals","value":"GET","additionalValues":["HEAD"]}]}]}
 迁移产生的 deny 行可能有 except 数组。编辑或重排请保留，命中例外只跳过该行。
+
+服务部署的 callers 可指定保留调用方 gateway-ingress，授权级别为正整数。发布成功后由网关通过 Discover 热更新该目标的 HTTP 调用令牌。此标识不得作为部署应用标识。授权仅用于 Discover 服务调用，不会添加到固定 URL 回源。

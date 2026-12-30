@@ -33,6 +33,10 @@ import (
 
 func manager(t *testing.T) (*gateway.Manager, *service.WebServer, gateway.Config) {
 	t.Helper()
+	return managerListening(t, "")
+}
+func managerListening(t *testing.T, listen string) (*gateway.Manager, *service.WebServer, gateway.Config) {
+	t.Helper()
 	config := gateway.Config{DataDir: t.TempDir(), AdminDisabled: true, ACMEAcceptTerms: true}
 	secret := safe.NewSafeBufAndErase([]byte("gateway-test-password"))
 	defer secret.Close()
@@ -40,6 +44,9 @@ func manager(t *testing.T) (*gateway.Manager, *service.WebServer, gateway.Config
 		t.Fatal(err)
 	}
 	server := service.NewWebServer()
+	if listen != "" {
+		server.Config.Listen = listen
+	}
 	server.Config.NoLogGets = true
 	server.Config.AutoCertDir = filepath.Join(config.DataDir, "selfsigned")
 	result, err := gateway.NewManager(config, server)

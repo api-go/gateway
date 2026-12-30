@@ -1,6 +1,6 @@
-# Gateway v1.5.46
+# Gateway v1.5.47
 
-Built with Service v1.5.66 and Discover v1.5.30. Supports Docker and supervised foreground processes.
+Built with Service v1.5.67 and Discover v1.5.31. Supports Docker and supervised foreground processes.
 
 In the service graph and list, select a red count to inspect current probe failures, calls and error logs. The latest failed release has a separate history button with its time, nodes and error. It does not count as a live alert. A failed deployment without probe data does not inherit a shared service’s online count. The `canceled` count leaves call health unchanged.
 
@@ -313,3 +313,7 @@ Published grants are delivered to compatible Service instances over private Unix
 Pin a single process replica to a verified SSH host. Use a foreground command such as ./server or an executable script with a shebang. Gateway manages local processes. Remote Linux hosts require user systemd with lingering enabled for the docker deployment account, an executable home filesystem, tar, flock and Python 3 for port checks. The registry must be reachable from the host. Runtime data lives in ~/.gateway-process/<app>/work. A failed health check triggers restoration of the previous revision. Fixed ports may briefly interrupt service.
 
 Global forward proxying is off by default. Administrators can GET or POST /api/v1/forward. When enabled it handles absolute HTTP requests and CONNECT before Host rules, with separate optional ACLs and limits. Origin-form requests still use Host rules. Previous per-host settings are not migrated. Use port and proxy ACL conditions to restrict destination ports and distinguish http, connect and reverse. Select an upstream via Discover or supply a trusted host:port. The upstream proxy connection uses plain HTTP. The launchd example binds public listeners to all IPv4 interfaces including management (restrict admin access with a firewall). Each tunnel stays on the selected instance. ACL and rate limits apply before forwarding. Gateway does not decrypt tunnels.
+
+## v1.5.47
+
+Uses log v1.5.26 with a shared queue and ordered writes per file. Local foreground processes can inherit a listener on fd 3. Signal readiness with byte 1 on fd 4 and wait for byte 1 on fd 5 before accepting. A restart without a retained listener can interrupt traffic. Origin connections to an active gateway listener are blocked and logged.

@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/api-go/discover"
 	"github.com/api-go/log"
 	"github.com/api-go/safe"
 	"github.com/api-go/service"
+	"github.com/api-go/service/credential"
 )
 
 type localGrant struct {
@@ -89,6 +91,12 @@ func (m *Manager) syncLocalCalls(ctx context.Context, state deploymentState) {
 	if !ok {
 		return
 	}
+	if !m.updateIngressCalls(grants[ingressCaller]) {
+		log.Warning("gateway inbound service grants unavailable")
+	}
+	if m.rd != nil {
+		return
+	}
 	s := &m.processes
 	s.Lock()
 	running := maps.Clone(s.running)
@@ -142,4 +150,37 @@ func (p *managedProcess) pushCalls(ctx context.Context, socket, caller string, r
 	if err == nil {
 		p.appliedCalls = desired
 	}
+}
+
+// Reserved caller for this gateway's Discover reverse proxy. Use the same
+// service credential and hot-update path as deployed callers.
+const ingressCaller = "gateway-ingress"
+
+func (m *Manager) updateIngressCalls(roots map[string]string) bool {
+	if maps.Equal(roots, m.ingressRoots) {
+		return true
+	}
+	set := map[string]string{}
+	var remove []string
+	for target, root := range roots {
+		if m.ingressRoots[target] == root {
+			continue
+		}
+		token, e := credential.Derive(deploymentConfigAES.Load(), root, ingressCaller, target)
+		if e != nil {
+			return false
+		}
+		set[target] = "http:" + string(token)
+		safe.ZeroMemory(token)
+	}
+	for target := range m.ingressRoots {
+		if roots[target] == "" {
+			remove = append(remove, target)
+		}
+	}
+	if discover.UpdateCalls(set, remove) != nil {
+		return false
+	}
+	m.ingressRoots = maps.Clone(roots)
+	return true
 }
