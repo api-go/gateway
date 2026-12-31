@@ -12,11 +12,11 @@ require (
 	github.com/api-go/file v1.5.11
 	github.com/api-go/http v1.5.21
 	github.com/api-go/js v1.5.21
-	github.com/api-go/log v1.5.26
+	github.com/api-go/log v1.5.27
 	github.com/api-go/rand v1.5.5
 	github.com/api-go/redis v1.5.27
 	github.com/api-go/safe v1.5.6
-	github.com/api-go/service v1.5.67
+	github.com/api-go/service v1.5.68
 	github.com/api-go/shell v1.5.10
 	github.com/api-go/starter v1.5.19
 	github.com/api-go/task v1.5.19
@@ -34,6 +34,7 @@ require (
 	github.com/RoaringBitmap/roaring/v2 v2.14.5 // indirect
 	github.com/api-go/id v1.5.10 // indirect
 	github.com/api-go/jsmod v1.5.6 // indirect
+	github.com/api-go/log/collector v1.5.27
 	github.com/api-go/watch v1.5.12 // indirect
 	github.com/bits-and-blooms/bitset v1.24.2 // indirect
 	github.com/blevesearch/bleve/v2 v2.6.0 // indirect

@@ -1,4 +1,4 @@
-# Gateway v1.5.47
+# Gateway v1.5.48
 
 在服务编辑弹窗将最少实例数设为 0，最多实例数会同步归零。保存并发布、等待实例停止后，可在左下角删除服务。删除会同时清除发布记录。调用 DELETE /api/v1/deployment/apps 时传入 id 和当前 revision，遇到版本冲突请刷新。
 
@@ -30,11 +30,11 @@ PONG {"v":1,"service":"penreceiver","status":"unavailable"}\n
 
 可见的服务页通过 SSE 订阅调用拓扑，连接不可用时每 5 秒查询一次。服务角标可展开查看应用告警和失败调用，并跳转到对应详情。
 
-服务发现依赖使用 Discover v1.5.31 与 Service v1.5.67。
+服务发现依赖使用 Discover v1.5.31 与 Service v1.5.68。
 
 [English](README.en.md)
 
-基于 `github.com/api-go/service` 的动态网关。v1.5.46 支持 Host 管理、Docker 和前台进程发布、监控与统一应用日志，使用 Service v1.5.67、Discover v1.5.31 和 Log v1.5.25。
+基于 `github.com/api-go/service` 的动态网关。支持 Host 管理、Docker 和前台进程发布、监控与统一应用日志。
 
 Redis 通知订阅随 GatewayApp 启动与停止，管理配置和旧路由通知及时生效。
 
@@ -79,7 +79,7 @@ ACL:
 
 ## 启动
 
-`go.mod` 使用已发布 Service v1.5.67 与 HTTP v1.5.20 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
+`go.mod` 使用已发布 Service v1.5.68 与 HTTP v1.5.21 的 WebSocket 代理实现，普通请求继续使用既有 HTTP/2 / H2C 配置，WebSocket 独立协商 HTTP/1.1 或 RFC 8441 HTTP/2。
 
 同时依赖 HTTP v1.5.13、Discover v1.5.17 的统一 Open 接口，发现代理可透传握手 Cookie 和拒绝响应。WebSocket 超时/消息限制/压缩设置在 `service.yaml` 的 `WebSocketProxy` 下；默认握手与写入 30 秒，空闲和消息大小限制关闭，压缩关闭。私有 CA / mTLS 可通过 Service 的代理客户端或独立 Dialer 配置。
 
@@ -128,7 +128,7 @@ gateway:
 
 `AdminDisabled: true` 关闭后台监听；AdminListen 可覆盖地址或端口，包括 `127.0.0.1:81`。修改管理监听或开关后重启服务。独立管理监听使用 HTTP，可按需要经具有 HTTPS 的受控入口访问。低端口绑定要求取决于系统权限，无法绑定会报错，不会静默换端口。旧工作区的多账号数据不再用于登录，需要运行上述命令设置单一密码。
 
-PROXY Protocol 使用已发布的 Service v1.5.67，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
+PROXY Protocol 使用已发布的 Service v1.5.68，可独立构建。根目录 CLI 保持兼容，可复用的 Go API 位于 `github.com/api-go/gateway/core`。
 
 ## 会话保持与节点同步
 
@@ -599,3 +599,7 @@ URL 代理（包括内网 IP）默认过滤 Discover 治理头。仅对可信目
 ## v1.5.47
 
 更新日志组件至 v1.5.26，按文件保序并共享写入队列。本机前台进程可通过监听器交接升级。回源连接命中自身监听地址时记录告警并拒绝连接。
+
+## v1.5.48
+
+使用 Service v1.5.68，日志写入和采集分别依赖 log 与 log/collector v1.5.27。现有采集配置无需调整。

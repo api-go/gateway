@@ -1,6 +1,6 @@
-# Gateway v1.5.47
+# Gateway v1.5.48
 
-Built with Service v1.5.67 and Discover v1.5.31. Supports Docker and supervised foreground processes.
+Built with Discover v1.5.31. Supports Docker and supervised foreground processes.
 
 In the service graph and list, select a red count to inspect current probe failures, calls and error logs. The latest failed release has a separate history button with its time, nodes and error. It does not count as a live alert. A failed deployment without probe data does not inherit a shared service’s online count. The `canceled` count leaves call health unchanged.
 
@@ -317,3 +317,7 @@ Global forward proxying is off by default. Administrators can GET or POST /api/v
 ## v1.5.47
 
 Uses log v1.5.26 with a shared queue and ordered writes per file. Local foreground processes can inherit a listener on fd 3. Signal readiness with byte 1 on fd 4 and wait for byte 1 on fd 5 before accepting. A restart without a retained listener can interrupt traffic. Origin connections to an active gateway listener are blocked and logged.
+
+## v1.5.48
+
+Uses Service v1.5.68 with log and the separate log/collector module at v1.5.27. Existing collection settings remain valid.

@@ -1,3 +1,8 @@
+## v1.5.48（2026-12-31）
+
+- GOWORK=off 下使用正式依赖，go mod verify、go test -count=1 -v ./... 和 go test -bench=. ./... 通过。核心、健康检查与可靠性测试通过，11 项基准测试中 BenchmarkNewGatewayApp 为 23.34 ns/op。
+- getExports 不可用，使用 go doc -all 与导出源码交叉核对，公开接口未变。
+
 ## v1.5.47
 
 - GOWORK=off 下 go mod verify、go test -v ./... 和 go test -bench=. ./... 通过。基准输出 11 项。导出工具不可用，使用 go doc -all 与导出源码交叉核对。
