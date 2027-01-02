@@ -84,6 +84,8 @@ func (m *Manager) deploymentVersionDir(app, tag string) string {
 }
 
 func (m *Manager) assembleDeploymentVersion(v deploymentVersion) error {
+	m.artifactMu.RLock()
+	defer m.artifactMu.RUnlock()
 	if err := v.validate(); err != nil {
 		return err
 	}
@@ -165,7 +167,7 @@ func (m *Manager) assembleDeploymentVersion(v deploymentVersion) error {
 		if e = file.Mkdir(dir); e != nil {
 			return e
 		}
-		sum := sha256.Sum256([]byte(strings.Join(v.Chunks, ":")))
+		sum := sha256.Sum256([]byte(v.App + "/" + v.Tag + ":" + strings.Join(v.Chunks, ":")))
 		tmp := filepath.Join(work, "manifest")
 		if e = file.WriteBytes(tmp, raw); e != nil {
 			return e

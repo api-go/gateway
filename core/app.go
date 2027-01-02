@@ -181,6 +181,7 @@ func (g *GatewayApp) Start(ctx context.Context, logger *log.Logger) error {
 	if err := manager.deploymentSyncKey(); err != nil {
 		logger.Warning("gateway deployment key initialization will retry", "error", err.Error())
 	}
+	g.scheduler.Add("gateway-artifact-retention", "@every 1h", manager.pruneArtifacts, task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Minute, SuppressSuccessLog: true})
 	g.scheduler.Add("gateway-deployment-key", "@every 5s", func(ctx context.Context) error {
 		return manager.deploymentSyncKey()
 	}, task.Config{Policy: task.PolicySkip, Timeout: 10 * time.Second, SuppressSuccessLog: true})

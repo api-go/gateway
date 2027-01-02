@@ -1,3 +1,26 @@
+## v1.5.52
+
+关闭工作区依赖（`GOWORK=off`）后，`go test -v ./...` 和 `go test -bench=. ./...` 均通过。已在独立 Redis 实例运行集群回收用例。导出检查工具不可用，已使用 `go doc ./core Config` 与源码交叉核对。
+
+- TestHistoryLimit 验证默认 5 条、自定义上限、存量历史裁剪及负数拒绝。
+- TestDeploymentRetention 覆盖历史窗口、共享分块、上传保护期和重复回收。
+
+- TestRedisArtifactRetention 用隔离 Redis 验证队列淘汰和增量基线引用，设置 GATEWAY_RETENTION_TEST_REDIS 指定测试实例。
+
+```text
+BenchmarkACLScope/directory-16 97234558 14.05 ns/op 16 B/op 1 allocs/op
+BenchmarkACLScope/script-16 861104 1358 ns/op 3421 B/op 49 allocs/op
+BenchmarkACL/none-16 1000000000 0.3722 ns/op 0 B/op 0 allocs/op
+BenchmarkACL/conditions-16 56191831 18.93 ns/op 16 B/op 1 allocs/op
+BenchmarkACL/script-16 943670 1206 ns/op 3422 B/op 48 allocs/op
+BenchmarkAPIKeyRead-16 23004 51635 ns/op
+BenchmarkNewGatewayApp-16 46264688 26.24 ns/op 96 B/op 1 allocs/op
+BenchmarkLimiterIPWindow-16 825474 1437 ns/op 1352 B/op 21 allocs/op
+BenchmarkPublishedHostQuota-16 244446 4734 ns/op 2945 B/op 69 allocs/op
+BenchmarkMonitorCheck-16 159 8567698 ns/op
+BenchmarkHostTrashListing-16 3794 314912 ns/op 148192 B/op 2948 allocs/op
+```
+
 ## v1.5.51
 
 GOWORK=off · go test -v ./... · go test -bench=. ./... -benchtime=100ms · PASS

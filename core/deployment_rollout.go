@@ -332,8 +332,8 @@ func (m *Manager) scheduleDeployment(input deploymentPublishInput) error {
 			}
 		}
 		if last.Done && last.App.Revision != "" {
-			history := append(state.ReleaseHistory[id], last)
-			state.ReleaseHistory[id] = history[max(0, len(history)-20):]
+			state.ReleaseHistory[id] = append(state.ReleaseHistory[id], last)
+			state.trimHistory(id, m.config.VersionRetentionCount)
 		}
 		var retired []deploymentNode
 		for _, node := range last.Retired {

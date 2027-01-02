@@ -1,4 +1,8 @@
-# Gateway v1.5.51
+# Gateway v1.5.52
+
+## v1.5.52
+
+Hourly cleanup keeps configured, running and current versions, 5 historical releases per app by default (set `gateway.VersionRetentionCount` to a positive integer on all nodes, zero selects the default) and required cluster delta bases. Once history is full, unreferenced trees older than the oldest retained release and their package manifests expire, including unused uploads. Orphan chunks have a 24-hour grace period from upload.
 
 ## v1.5.51
 

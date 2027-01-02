@@ -107,7 +107,7 @@ func (m *Manager) queueDeploymentVersion(version deploymentVersion) error {
 }
 
 func (m *Manager) syncDeploymentVersions(ctx context.Context, client *http.Client) error {
-	// Manifests are append-only, so a baseline is normally processed before its delta.
+	// Baselines precede deltas. A concurrent removal can shift a batch; the next pass retries it.
 	count := m.rd.Do("LLEN", m.deploymentRedisKey("versions"))
 	if count.Error != nil {
 		return count.Error
@@ -142,7 +142,9 @@ func (m *Manager) syncDeploymentVersions(ctx context.Context, client *http.Clien
 				continue
 			}
 			if m.syncDeploymentVersion(ctx, client, version) == nil {
-				result := m.rd.Do("SADD", m.deploymentRedisKey("ready:"+id), m.config.NodeID)
+				// A peer may have retired this version while we downloaded it.
+				result := m.rd.Do("EVAL", `if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+ return redis.call('SADD',KEYS[2],ARGV[2])`, 2, m.deploymentRedisKey("version:"+id), readyKey, raw.String(), m.config.NodeID)
 				if result.Error != nil {
 					return result.Error
 				}

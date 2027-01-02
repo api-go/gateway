@@ -124,6 +124,7 @@ type deploymentRelease struct {
 }
 
 type deploymentState struct {
+	RetiredTags    map[string]map[string]int64
 	ResourcePolicy deploymentResourcePolicy
 	ReleaseHistory map[string][]deploymentRelease
 	ServiceRoots   map[string]string

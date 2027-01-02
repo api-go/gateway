@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Probe outside the deployment lock. A concurrent publish must invalidate
@@ -50,6 +51,7 @@ func (m *Manager) deleteDeploymentApp(ctx context.Context, query url.Values) err
 		}
 		delete(latest.Apps, id)
 		delete(latest.Releases, id)
+		latest.retireTags(id, append(latest.ReleaseHistory[id], release), time.Now())
 		delete(latest.ReleaseHistory, id)
 		delete(latest.ServiceRoots, id)
 		return nil

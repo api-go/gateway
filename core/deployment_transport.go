@@ -38,6 +38,8 @@ func (m *Manager) deploymentChunkPath(digest string) string {
 }
 
 func (m *Manager) storeDeploymentChunk(expected string, body io.Reader) (string, error) {
+	m.artifactMu.RLock()
+	defer m.artifactMu.RUnlock()
 	directory := m.deploymentChunkPath("")
 	if err := file.Mkdir(directory); err != nil {
 		return "", err

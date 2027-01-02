@@ -57,6 +57,7 @@ type Manager struct {
 	deploymentLocalKey            string
 	deploymentAdminAddr           string
 	deploymentMu                  sync.Mutex
+	artifactMu                    sync.RWMutex
 	deploymentTokens              sync.Map
 	deploymentTraffic             sync.Map
 	deploymentRequestsMu          sync.Mutex
@@ -121,6 +122,12 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	server.Config.CompactProxyLog = true
 	if config.Prefix == "" {
 		config.Prefix = "gateway"
+	}
+	if config.VersionRetentionCount == 0 {
+		config.VersionRetentionCount = 5
+	}
+	if config.VersionRetentionCount < 1 {
+		return nil, fmt.Errorf("VersionRetentionCount must be positive")
 	}
 	if config.LogRetentionDays == 0 {
 		config.LogRetentionDays = 30
@@ -1064,7 +1071,7 @@ func (m *Manager) SetCertificate(id string, expected int64, certificate string, 
 }
 func (m *Manager) Settings() map[string]any {
 	settings, _ := m.ACMESettings()
-	return map[string]any{"affinity": m.AffinityStatus(), "logRetentionDays": m.config.LogRetentionDays, "nodeID": m.config.NodeID, "clientIP": m.config.ClientIP, "cluster": m.rd != nil, "sharedCertificateKey": m.sharedKey, "adminListen": m.config.AdminListen, "adminDisabled": m.config.AdminDisabled, "acmeEmail": settings.Email, "acmeAcceptTerms": settings.AcceptTerms, "acmeDirectory": settings.Directory, "rateAlgorithm": "first-request fixed window", "listen": m.server.Config.Listen}
+	return map[string]any{"affinity": m.AffinityStatus(), "versionRetentionCount": m.config.VersionRetentionCount, "logRetentionDays": m.config.LogRetentionDays, "nodeID": m.config.NodeID, "clientIP": m.config.ClientIP, "cluster": m.rd != nil, "sharedCertificateKey": m.sharedKey, "adminListen": m.config.AdminListen, "adminDisabled": m.config.AdminDisabled, "acmeEmail": settings.Email, "acmeAcceptTerms": settings.AcceptTerms, "acmeDirectory": settings.Directory, "rateAlgorithm": "first-request fixed window", "listen": m.server.Config.Listen}
 }
 func (m *Manager) Handler() http.Handler { return m.server.Handler() }
 
