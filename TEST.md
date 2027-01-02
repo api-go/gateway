@@ -1,5 +1,3 @@
-## [v1.5.50] - 2027-01-02
-
 ## v1.5.51
 
 GOWORK=off · go test -v ./... · go test -bench=. ./... -benchtime=100ms · PASS
@@ -8,6 +6,7 @@ BenchmarkACLScope/directory-16 · 13.51 ns/op
 
 API review via go doc -all and exported declarations (getExports unavailable).
 
+## [v1.5.50] - 2027-01-02
 
 GOWORK=off 下执行 go test -v ./... 和 go test -bench=. ./...。getExports 不可用，使用 go doc -all 与导出源码核对接口。darwin/arm64 样本为 BenchmarkACLScope/directory-16 55363744 23.49 ns/op 16 B/op 1 allocs/op。
 
