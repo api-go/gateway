@@ -72,6 +72,12 @@ func TestAPIKeyLifecycleAndHostPermissions(t *testing.T) {
 	if w := machineRequest(t, h, "/api/v1/hosts", token+"x", nil); w.Code != 401 {
 		t.Fatal("bad Key accepted")
 	}
+	proxy := baseHost()
+	proxy.HTTPS.Mode = "adaptive"
+	proxy.Forward = &gateway.ForwardConfig{Enabled: true, Backend: "auth-proxy"}
+	if w := machineRequest(t, h, "/api/v1/draft", token, map[string]any{"host": proxy}); w.Code != 403 {
+		t.Fatal("scoped key edited gateway forwarding")
+	}
 	other := baseHost()
 	other.ID = "other"
 	if w := machineRequest(t, h, "/api/v1/draft", token, map[string]any{"host": other}); w.Code != 403 {

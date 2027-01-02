@@ -112,7 +112,7 @@ function syncHostSelection(){
 }
 let hostBaseline='';
 function hostSnapshot(){
-  return JSON.stringify([routes,limits,aclRules,$('hostDefault').value,affinityRules,
+  return JSON.stringify([routes,limits,aclRules,fpDraft,$('hostDefault').value,$('hostForwardDefault').value,affinityRules,
     ...Array.from($('editorBody').querySelectorAll('input,textarea,select'),field=>[field.value,field.checked])]);
 }
 async function chooseHost(record){
@@ -140,42 +140,50 @@ async function hostOperation(action){
   }
 }
 function newHost(){openHost({revision:0,version:0,draft:{id:newID(),name:'',domains:[],enabled:true,https:{mode:'adaptive',redirect:'auto',force:false},proxies:[],rewrites:[],statics:{},limits:[],monitor:{configured:true,enabled:true,path:'/healthz',expectedStatus:200}},current:null,history:[]})}
-function openHost(record){$('editorMessage').classList.add('hidden');current=clone(record);const host=current.draft;fillACL(host);fillAffinity(host);$('editorTitle').textContent=host.domains[0]||'新建 Host';$('hostDomains').value=host.domains.join(', ');$('hostEnabled').checked=host.enabled;$('httpsMode').querySelectorAll('option').forEach(option=>{if(['upload','auto'].includes(option.value))option.hidden=option.value!==host.https?.mode});$('httpsMode').value=host.https?.mode||'adaptive';$('forceHTTPS').checked=['','adaptive'].includes(host.https?.mode||'')?host.https?.redirect!=='off':!!host.https?.force;$('certificateFile').value='';$('keyFile').value='';$('certificateSummary').textContent=host.https?.certificate?'已保存证书；私钥不会回显。'+(record.certificateInfo?.expires?' 有效期至 '+new Date(record.certificateInfo.expires).toLocaleString():''):'尚未上传证书';routes=[];for(const rule of host.rewrites||[])routes.push({type:(rule.to||rule.toPath||'').includes('://')?'redirect':'rewrite',path:rule.path,to:rule.to||rule.toPath});for(const rule of host.proxies||[])routes.push({type:'proxy',path:rule.path,to:rule.to||((rule.toApp||'')+(rule.toPath||'/')),authLevel:rule.authLevel||0,discoverHeaders:rule.discoverHeaders===true});for(const [path,to]of Object.entries(host.statics||{}))routes.push({type:'static',path,to});limits=clone(host.limits||[]);renderRoutes();renderLimits();renderHistory();certificateMode();$('domainCertificates').textContent=(record.domainTLS||[]).map(item=>item.domain+' → '+(item.state==='https'?'HTTPS · '+item.certificateName:'HTTP · 尚无有效证书')).join('；')||'每个域名自动查找有效证书；无证书时使用 HTTP。';selectTab('config');updateEditorStatus();fillMonitorEditor(host);$('editor').show();$('editor').querySelector('.tabs').scrollLeft=0;$('editorBody').scrollTop=0;hostBaseline=hostSnapshot();syncHostSelection();api('services').then(items=>{$('serviceTargets').innerHTML=items.map(item=>`<option value="${esc(item.name)}">${esc(item.name)}</option>`).join('');$('serviceSummary').textContent=items.length?'已配置的服务：'+items.map(item=>`${item.name}（${item.nodes.length} 个节点）`).join('，'):''}).catch(()=>{})}
+// Keep split legacy destinations intact on unrelated form edits. Only
+// serialize a new "to" when the operator actually changes the destination.
+const splitDestination=rule=>(rule.toApp||'')+(rule.toPath||'/');
+function proxyRoute(rule){
+ const original=rule.to?null:{toApp:rule.toApp,toPath:rule.toPath};
+ return {type:'proxy',match:clone(rule.match||null),path:rule.path,to:rule.to||splitDestination(rule),
+  original,authLevel:rule.authLevel||0,discoverHeaders:rule.discoverHeaders===true};
+}
+function savedProxy(route){
+ const destination=route.original&&splitDestination(route.original)===route.to?route.original:{to:route.to};
+ return {...destination,match:route.match||null,path:route.path,authLevel:route.authLevel||0,
+  discoverHeaders:isProxyURL(route.to)&&route.discoverHeaders===true};
+}
+function openHost(record){$('editorMessage').classList.add('hidden');current=clone(record);const host=current.draft;fillACL(host);fillAffinity(host);fillForward(host);$('editorTitle').textContent=host.domains[0]||'新建 Host';$('hostDomains').value=host.domains.join(', ');$('hostEnabled').checked=host.enabled;$('httpsMode').querySelectorAll('option').forEach(option=>{if(['upload','auto'].includes(option.value))option.hidden=option.value!==host.https?.mode});$('httpsMode').value=host.https?.mode||'adaptive';$('forceHTTPS').checked=['','adaptive'].includes(host.https?.mode||'')?host.https?.redirect!=='off':!!host.https?.force;$('certificateFile').value='';$('keyFile').value='';$('certificateSummary').textContent=host.https?.certificate?'已保存证书；私钥不会回显。'+(record.certificateInfo?.expires?' 有效期至 '+new Date(record.certificateInfo.expires).toLocaleString():''):'尚未上传证书';routes=[];for(const rule of host.rewrites||[])routes.push({type:(rule.to||rule.toPath||'').includes('://')?'redirect':'rewrite',path:rule.path,to:rule.to||rule.toPath});for(const rule of host.proxies||[])routes.push(proxyRoute(rule));for(const [path,to]of Object.entries(host.statics||{}))routes.push({type:'static',path,to});limits=clone(host.limits||[]);renderRoutes();renderLimits();renderHistory();certificateMode();$('domainCertificates').textContent=(record.domainTLS||[]).map(item=>item.domain+' → '+(item.state==='https'?'HTTPS · '+item.certificateName:'HTTP · 尚无有效证书')).join('；')||'每个域名自动查找有效证书；无证书时使用 HTTP。';selectTab('config');updateEditorStatus();fillMonitorEditor(host);monitorEdited=false;syncForwardMonitor();$('editor').show();$('editor').querySelector('.tabs').scrollLeft=0;$('editorBody').scrollTop=0;hostBaseline=hostSnapshot();syncHostSelection();api('services').then(items=>{$('serviceTargets').innerHTML=items.map(item=>`<option value="${esc(item.name)}">${esc(item.name)}</option>`).join('');$('serviceSummary').textContent=items.length?'已配置的服务：'+items.map(item=>`${item.name}（${item.nodes.length} 个节点）`).join('，'):''}).catch(()=>{})}
 function updateEditorStatus(){$('editorStatus').textContent=current.current?`当前发布 v${current.version} · 草稿修订 ${current.revision}`:'尚未发布 · 保存草稿不会影响线上';$('dirtyStatus').textContent='修改后先保存草稿，再发布';$('deleteHost').classList.toggle('hidden',current.revision===0||!document.querySelector('[data-tab="config"]').classList.contains('active'))}
-function selectTab(tab){$('editorBody').scrollTop=0;$('deleteHost').classList.toggle('hidden',tab!=='config'||current.revision===0);document.querySelectorAll('[data-tab]').forEach(button=>button.classList.toggle('active',button.dataset.tab===tab));const isRoute=['proxy','rewrite','redirect','static'].includes(tab);for(const name of ['config','affinity','acl','limits','history','monitoring'])$(name+'Tab').classList.toggle('hidden',name!==tab);$('routesTab').classList.toggle('hidden',!isRoute);if(isRoute){routeTab=tab;$('routeTitle').textContent=Object.fromEntries(routeTypes)[tab];renderRoutes()}}
+function selectTab(tab){$('editorBody').scrollTop=0;$('deleteHost').classList.toggle('hidden',tab!=='config'||current.revision===0);document.querySelectorAll('[data-tab]').forEach(button=>button.classList.toggle('active',button.dataset.tab===tab));const isRoute=['proxy','rewrite','redirect','static'].includes(tab);for(const name of ['config','forward','affinity','acl','limits','history','monitoring'])$(name+'Tab').classList.toggle('hidden',name!==tab);$('routesTab').classList.toggle('hidden',!isRoute);if(isRoute){routeTab=tab;$('routeTitle').textContent=Object.fromEntries(routeTypes)[tab];renderRoutes()}}
 function certificateMode(){const mode=$('httpsMode').value;$('certUpload').classList.toggle('hidden',mode!=='upload');$('autoNotice').classList.toggle('hidden',mode!=='auto');$('forceHTTPS').disabled=mode==='off';$('domainCertificates').classList.toggle('hidden',!['adaptive',''].includes(mode))}
-const routeTypes=[['proxy','代理'],['rewrite','重写'],['redirect','重定向'],['static','静态目录']];
+const routeTypes=[['proxy','反向代理'],['rewrite','重写'],['redirect','重定向'],['static','静态目录']];
 const routeHelp={
-proxy:{label:'目标服务 / 地址',placeholder:'llm 或 https://upstream.example.com',note:'默认 /* 为整站代理，保留请求路径。/ 仅匹配首页，不代表整站。目标填写应用名（如 llm，需服务发现已启用且有可用节点），或以 http://、https:// 开头的完整地址。不带协议的地址会被当作应用名，不会自动补协议。目标路径可省略：llm 与 llm/ 等价，https://upstream.example.com 与末尾加 / 等价；配合 /* 保留原路径和查询参数。服务名自动传递治理信息。URL（含内网 IP）默认过滤内部身份头，仅对可信后端开启传递。新规则不设置网关身份认证，业务认证由目标应用处理。子目录代理不会自动改写页面绝对资源地址、Cookie Path 或 Location，上游需支持公开访问前缀。',examples:[['/*','llm','/v1/models?x=1 → llm 应用的 /v1/models?x=1'],['/*','https://upstream.example.com','/news?id=1 → https://upstream.example.com/news?id=1'],['/api/*','http://127.0.0.1:8080/','/api/users → http://127.0.0.1:8080/users（去掉 /api/）'],['/api/*','user-svc/api/','/api/users → user-svc/api/users（保留 /api/）'],['/health','user-svc/status','仅 /health → user-svc/status'],['/user/([0-9]+)','user-svc/profile/$1','/user/42 → user-svc/profile/42']]},
+proxy:{label:'代理目标（服务 / 地址）',placeholder:'orders、orders:http 或 https://upstream.example.com',note:'默认 /* 为整站代理，保留请求路径。/ 仅匹配首页，不代表整站。目标填写应用名或应用名加命名端口（如 orders:http），或以 http://、https:// 开头的完整地址。不带协议的地址会被当作应用名，不会自动补协议。目标路径可省略：llm 与 llm/ 等价，https://upstream.example.com 与末尾加 / 等价；配合 /* 保留原路径和查询参数。服务名自动传递治理信息。URL（含内网 IP）默认过滤内部身份头，仅对可信后端开启传递。新规则不设置网关身份认证，业务认证由目标应用处理。子目录代理不会自动改写页面绝对资源地址、Cookie Path 或 Location，上游需支持公开访问前缀。',examples:[['/*','llm','/v1/models?x=1 → llm 应用的 /v1/models?x=1'],['/*','https://upstream.example.com','/news?id=1 → https://upstream.example.com/news?id=1'],['/api/*','http://127.0.0.1:8080/','/api/users → http://127.0.0.1:8080/users（去掉 /api/）'],['/api/*','user-svc/api/','/api/users → user-svc/api/users（保留 /api/）'],['/health','user-svc/status','仅 /health → user-svc/status'],['/user/([0-9]+)','user-svc/profile/$1','/user/42 → user-svc/profile/42']]},
 rewrite:{label:'重写后的路径',placeholder:'/new/',note:'内部重写不会让浏览器跳转，地址栏不变；重写一次后继续匹配代理和静态目录。目标填写以 / 开头的路径。',examples:[['/old/*','/new/','/old/a?x=1 → /new/a?x=1'],['/api/*','/','/api/users → /users（去掉 /api/）'],['/','/index.html','仅首页 / → /index.html'],['/user/([0-9]+)','/profile/$1','/user/42 → /profile/42（无查询参数）']]},
 redirect:{label:'跳转到的完整 URL',placeholder:'https://new.example.com/',note:'外部重定向返回 HTTP 302，浏览器地址会改变。目标填写完整 http(s) URL；填写本地路径会被视为内部重写。',examples:[['/*','https://new.example.com/','/news?x=1 → https://new.example.com/news?x=1'],['/old/*','https://new.example.com/','/old/a → https://new.example.com/a'],['/','https://new.example.com/home','仅首页 / → https://new.example.com/home']]},
 static:{label:'本地目录',placeholder:'www/',note:'默认 / 挂载整站，目录 www/ 相对于 Gateway 进程工作目录（不是配置文件目录）。www、www/、./www、./www/ 等价，./ 和末尾 / 都非必需；也可填写绝对路径。URL 路径使用正斜杠 /，无需末尾反斜杠。',examples:[['/','www/','/logo.png → www/logo.png'],['/assets/','www/','/assets/logo.png → www/logo.png（去掉挂载前缀）']]}
 };
 function renderRouteHelp(){const help=routeHelp[routeTab];$('routeHelp').innerHTML=`<p>${esc(help.note)}</p>${routeTab==='static'?'<p>静态挂载使用路径前缀，不支持通配符或正则；子目录建议填写 /assets/，避免误匹配相似前缀。更长的挂载路径优先。</p>':'<p>普通路径精确匹配；末尾 /* 匹配目录下的所有路径，保留后缀并拼接到目标。/api/* 包含 /api/，不包含 /api；如需同时处理 /api，请另加精确规则。填写目标子目录时，应以 / 或 /* 结尾，避免拼接成 /v1users；代理目标仅有应用名或 HTTP(S) 主机时，可省略路径。</p>'}<table><thead><tr><th>匹配路径</th><th>${esc(help.label)}</th><th>请求效果</th></tr></thead><tbody>${help.examples.map(row=>`<tr>${row.map(value=>`<td><code>${esc(value)}</code></td>`).join('')}</tr>`).join('')}</tbody></table>${routeTab==='static'?'':`<details><summary>高级：正则语法与查询参数</summary><p>不是看到 * 就使用正则。只有匹配路径包含左括号 ( 时才启用 Go regexp（RE2 语法），系统自动在两端添加 ^ 和 $。例如 /user/([0-9]+)，目标用 $1 引用第一个捕获组，$0 表示完整匹配；建议最多使用 9 个捕获组。不支持前后查找和反向引用。无需正则开关，常规配置直接使用路径或 /*。</p><p>代理正则只匹配路径；重写和重定向正则匹配完整请求 URI（包含 ? 查询参数），所以在重写 / 重定向中，/user/([0-9]+) 不匹配 /user/42?x=1。如需保留查询参数，可填 /user/([0-9]+)(\\?.*)?，目标填 ${routeTab==='rewrite'?'/profile/$1$2':'https://new.example.com/profile/$1$2'}（此写法用于重写 / 重定向；代理直接使用 /user/([0-9]+)，原查询参数自动保留）。普通规则保留原查询参数；重写或跳转目标自带 ? 时替换原查询参数。</p></details>`}`}
 function isProxyURL(target){return /^https?:\/\//i.test(target.trim())}
-function renderRouteForm(){renderRouteHelp();$('ruleFields').innerHTML=ruleDraftRows.map((route,index)=>route.type!==routeTab?'':`<div class="route-row"><label>匹配路径<input data-route="${index}" data-field="path" value="${esc(route.path)}" placeholder="${route.type==='static'?'/':'/*'}"></label><label>${routeHelp[route.type].label}<input data-route="${index}" data-field="to" list="serviceTargets" value="${esc(route.to)}" placeholder="${routeHelp[route.type].placeholder}"></label>${route.type==='proxy'?`<label class="check relay-option ${isProxyURL(route.to)?'':'hidden'}"><input type="checkbox" data-relay="${index}" ${route.discoverHeaders?'checked':''}>传递服务治理信息（仅限可信后端）</label>`:''}${route.type==='proxy'&&route.authLevel>0?`<p class="muted small">此旧规则保留认证级别 ${esc(route.authLevel)}，依赖已有 Service 身份认证集成；后台不提供业务登录或权限设置。</p>`:''}</div>`).join('')||'<div class="empty"><p>此标签页还没有规则。</p></div>';
- const fields=$('ruleFields');
- fields.querySelectorAll('[data-route]').forEach(input=>input.oninput=()=>{
-  const row=ruleDraftRows[input.dataset.route],field=input.dataset.field;
-  if(field==='to'&&row.type==='proxy'&&row.to!==input.value){
-   const relay=fields.querySelector(`[data-relay="${input.dataset.route}"]`);
-   relay.checked=row.discoverHeaders=false;
-   relay.closest('label').classList.toggle('hidden',!isProxyURL(input.value));
-  }
-  row[field]=input.value;
- });
- fields.querySelectorAll('[data-relay]').forEach(input=>input.onchange=()=>{ruleDraftRows[input.dataset.relay].discoverHeaders=input.checked});
+function renderRouteForm(){
+ renderRouteHelp();
+ const rule=ruleDraftRows[0];
+ if(rule.type==='proxy')return renderProxyForm(rule,false);
+ const fields=$('ruleFields'),help=routeHelp[rule.type];
+ fields.innerHTML=`<div class="route-row"><label>匹配路径<input data-route="0" data-field="path" value="${esc(rule.path)}" placeholder="${rule.type==='static'?'/':'/*'}"></label><label>${help.label}<input data-route="0" data-field="to" value="${esc(rule.to)}" placeholder="${help.placeholder}"></label></div>`;
+ fields.querySelectorAll('[data-route]').forEach(input=>input.oninput=()=>rule[input.dataset.field]=input.value);
 }
 function renderRoutes(){renderRouteHelp();renderRuleList('route',routes,'routeRows',routeSummary,route=>route.type===routeTab)}
 const sources=[['host','Host'],['port','目标端口'],['proxy','接入方式（http / connect / reverse）'],['path','Path'],['ip','IP'],['ua','User Agent'],['method','HTTP 方法'],['header','HTTP Header'],['session','Session'],['cookie','Cookie']];
 const operators=[['equals','等于'],['prefix','前缀'],['contains','包含'],['regex','正则'],['cidr','IP 网段'],['exists','存在']];
 const options=(pairs,value)=>pairs.map(([key,label])=>`<option value="${key}" ${key===value?'selected':''}>${label}</option>`).join('');
-function limitSummary(rule){const path=(rule.conditions||[]).map(aclConditionSummary).join(' 且 ')||'全部请求';const dimensions=rule.groupBy||[];const group=!dimensions.length?'合计':dimensions.length===1&&dimensions[0].source==='ip'?'每个 IP':'每个身份';return `${path} · ${group} · ${rule.requests} 次 / ${rule.periodSeconds} 秒`}
+function limitSummary(rule){const path=directionLabel(rule.direction)+' · '+((rule.conditions||[]).map(aclConditionSummary).join(' 且 ')||'全部请求');const dimensions=rule.groupBy||[];const group=!dimensions.length?'合计':dimensions.length===1&&dimensions[0].source==='ip'?'每个 IP':'每个身份';return `${path} · ${group} · ${rule.requests} 次 / ${rule.periodSeconds} 秒`}
 function updateLimitTitles(){document.querySelectorAll('[data-limit-title]').forEach(title=>title.textContent=limitSummary(ruleDraftRows[title.dataset.limitTitle]))}
 function renderLimitForm(){$('ruleFields').innerHTML=ruleDraftRows.map((rule,index)=>`<div class="limit-card"><div class="limit-head"><strong data-limit-title="${index}">${esc(limitSummary(rule))}</strong><label class="check"><input type="checkbox" data-limit="${index}" data-field="enabled" ${rule.enabled?'checked':''}>启用</label></div><div class="limit-budget"><label>允许次数<input type="number" min="1" max="1000000000" data-limit="${index}" data-field="requests" value="${rule.requests}"></label><label>周期（秒）<input type="number" min="1" max="86400" data-limit="${index}" data-field="periodSeconds" value="${rule.periodSeconds}"></label><label>执行方式<select data-limit="${index}" data-field="mode">${options([['enforce','超额拒绝'],['observe','只观察']],rule.mode||'enforce')}</select></label><label>计数范围<select data-limit="${index}" data-field="scope">${options([['node','本节点'],['cluster','整个集群（Redis）']],rule.scope||'node')}</select></label></div><p class="rule-label">适用条件 <span class="muted small">全部匹配；为空时适用于所有请求</span></p>${(rule.conditions||[]).map((condition,ci)=>`<div class="condition-row"><select data-rule="${index}" data-condition="${ci}" data-field="source">${options(sources,condition.source)}</select><input data-rule="${index}" data-condition="${ci}" data-field="name" value="${esc(condition.name)}" placeholder="Header / Cookie 名称"><select data-rule="${index}" data-condition="${ci}" data-field="operator">${options(operators,condition.operator)}</select><input data-rule="${index}" data-condition="${ci}" data-field="value" value="${esc(condition.value)}" placeholder="匹配值"><button type="button" data-delete-condition="${ci}" data-rule="${index}">✕</button></div>`).join('')}<button type="button" class="add-small" data-add-condition="${index}">＋ 添加条件</button><p class="rule-label">计数方式</p><select data-count-mode="${index}">${options([['total','所有匹配请求合计（默认）'],['ip','每个 IP 分别计算'],['session','每个 Session 分别计算'],['custom','自定义身份或组合']],!(rule.groupBy||[]).length?'total':rule.groupBy.length===1&&['ip','session'].includes(rule.groupBy[0].source)?rule.groupBy[0].source:'custom')}</select><p class="count-note">${!(rule.groupBy||[]).length?'例如 60 秒 100 次：所有符合条件的请求一起使用 100 次额度。':'每个不同身份各有一份额度。例如按 IP：每个 IP 每 60 秒各允许 100 次。'}</p><details class="${(rule.groupBy||[]).length?'':'hidden'}" ${(rule.groupBy||[]).length?'open':''}><summary>高级计数设置</summary><p class="muted small">多项组成一个身份，仅在这条规则内计数。其他限流规则仍独立计算；任何拒绝规则超额都会拒绝请求。</p><label class="${(rule.groupBy||[]).some(dimension=>['session','header','cookie'].includes(dimension.source))?'':'hidden'}">缺少身份时<select data-limit="${index}" data-field="missing">${options([['shared','匿名请求合计'],['ip','按请求 IP 分别计数'],['reject','拒绝缺少身份的请求']],rule.missing||'shared')}</select></label>${(rule.groupBy||[]).map((dimension,di)=>`<div class="dimensions"><select data-rule="${index}" data-dimension="${di}" data-field="source">${options(sources,dimension.source)}</select><input data-rule="${index}" data-dimension="${di}" data-field="name" ${['session','header','cookie'].includes(dimension.source)?'':'disabled'} value="${esc(dimension.name)}" placeholder="名称（Session 默认 Session-ID）"><button type="button" data-delete-dimension="${di}" data-rule="${index}">✕</button></div>`).join('')}<button type="button" class="add-small" data-add-dimension="${index}">＋ 添加身份字段</button><p class="muted small">缺少 Session / Header / Cookie 时，默认把匿名请求合计；也可改为每个 IP 分别计数或拒绝。UA、Cookie、Header 可由客户端改变。</p></details></div>`).join('')||'<div class="empty"><p>当前 Host 没有限流规则。</p></div>';
-$('ruleFields').querySelectorAll('[data-count-mode]').forEach(input=>input.onchange=()=>{const rule=ruleDraftRows[input.dataset.countMode];rule.groupBy=input.value==='total'?[]:input.value==='custom'?[{source:'header',name:''}]:[{source:input.value,name:''}];renderLimitForm()});$('ruleFields').querySelectorAll('[data-limit]').forEach(input=>input.onchange=()=>{ruleDraftRows[input.dataset.limit][input.dataset.field]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;updateLimitTitles()});for(const kind of ['condition','dimension']){$('ruleFields').querySelectorAll(`[data-${kind}]`).forEach(input=>input.onchange=()=>{ruleDraftRows[input.dataset.rule][kind==='condition'?'conditions':'groupBy'][input.dataset[kind]][input.dataset.field]=input.value;if(kind==='dimension'&&input.dataset.field==='source')renderLimitForm();else updateLimitTitles()});$('ruleFields').querySelectorAll(`[data-delete-${kind}]`).forEach(button=>button.onclick=()=>{ruleDraftRows[button.dataset.rule][kind==='condition'?'conditions':'groupBy'].splice(Number(button.dataset[kind==='condition'?'deleteCondition':'deleteDimension']),1);renderLimitForm()});$('ruleFields').querySelectorAll(`[data-add-${kind}]`).forEach(button=>button.onclick=()=>{ruleDraftRows[button.dataset[kind==='condition'?'addCondition':'addDimension']][kind==='condition'?'conditions':'groupBy'].push(kind==='condition'?{source:'path',name:'',operator:'prefix',value:''}:{source:'ip',name:''});renderLimitForm()})}}
+directionEditor(ruleDraftRows[0]);$('ruleFields').querySelectorAll('[data-count-mode]').forEach(input=>input.onchange=()=>{const rule=ruleDraftRows[input.dataset.countMode];rule.groupBy=input.value==='total'?[]:input.value==='custom'?[{source:'header',name:''}]:[{source:input.value,name:''}];renderLimitForm()});$('ruleFields').querySelectorAll('[data-limit]').forEach(input=>input.onchange=()=>{ruleDraftRows[input.dataset.limit][input.dataset.field]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;updateLimitTitles()});for(const kind of ['condition','dimension']){$('ruleFields').querySelectorAll(`[data-${kind}]`).forEach(input=>input.onchange=()=>{ruleDraftRows[input.dataset.rule][kind==='condition'?'conditions':'groupBy'][input.dataset[kind]][input.dataset.field]=input.value;if(kind==='dimension'&&input.dataset.field==='source')renderLimitForm();else updateLimitTitles()});$('ruleFields').querySelectorAll(`[data-delete-${kind}]`).forEach(button=>button.onclick=()=>{ruleDraftRows[button.dataset.rule][kind==='condition'?'conditions':'groupBy'].splice(Number(button.dataset[kind==='condition'?'deleteCondition':'deleteDimension']),1);renderLimitForm()});$('ruleFields').querySelectorAll(`[data-add-${kind}]`).forEach(button=>button.onclick=()=>{ruleDraftRows[button.dataset[kind==='condition'?'addCondition':'addDimension']][kind==='condition'?'conditions':'groupBy'].push(kind==='condition'?{source:'path',name:'',operator:'prefix',value:''}:{source:'ip',name:''});renderLimitForm()})}}
 function renderLimits(){renderRuleList('limit',limits,'limitRows',limitSummary)}
-function collectHost(){const host=clone(current.draft);host.domains=$('hostDomains').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);host.name=host.domains[0]||'';host.enabled=$('hostEnabled').checked;host.https={...host.https,mode:$('httpsMode').value,redirect:$('forceHTTPS').checked?'auto':'off',force:$('httpsMode').value!=='adaptive'&&$('httpsMode').value!=='off'&&$('forceHTTPS').checked};host.proxies=[];host.rewrites=[];host.statics={};for(const route of routes){if(route.type==='static')host.statics[route.path]=route.to;else if(route.type==='proxy')host.proxies.push({path:route.path,to:route.to,authLevel:route.authLevel||0,discoverHeaders:isProxyURL(route.to)&&route.discoverHeaders===true});else host.rewrites.push({path:route.path,to:route.to})}host.acl=clone(aclRules);host.defaultAction=$('hostDefault').value;host.limits=clone(limits);host.monitor=collectMonitorEditor();host.affinityRules=collectAffinityRules();return host}
+function collectHost(){syncForwardMonitor();const host=clone(current.draft);host.domains=$('hostDomains').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);host.name=host.domains[0]||'';host.enabled=$('hostEnabled').checked;host.https={...host.https,mode:$('httpsMode').value,redirect:$('forceHTTPS').checked?'auto':'off',force:$('httpsMode').value!=='adaptive'&&$('httpsMode').value!=='off'&&$('forceHTTPS').checked};host.proxies=[];host.rewrites=[];host.statics={};for(const route of routes){if(route.type==='static')host.statics[route.path]=route.to;else if(route.type==='proxy')host.proxies.push(savedProxy(route));else host.rewrites.push({path:route.path,to:route.to})}host.acl=clone(aclRules);host.defaultAction=$('hostDefault').value;host.limits=clone(limits);host.monitor=collectMonitorEditor();host.affinityRules=collectAffinityRules();host.forward=collectForward();host.forwardDefaultAction=$('hostForwardDefault').value;return host}
 async function prepareDraft(){
  const record=current, host=collectHost(), snapshot=JSON.stringify(host);
  const fallback=record.revision===0&&await resolveNewHostMonitor(host);
@@ -196,17 +204,17 @@ async function save(notify=true, prepared){
 }
 function confirmAction(title,text,diff,actionLabel='确认'){return new Promise(resolve=>{$('confirmTitle').textContent=title;$('confirmText').textContent=text;$('confirmDiff').textContent=diff;$('acceptConfirm').textContent=actionLabel;$('confirm').showModal();let settled=false;function finish(value){if(settled)return;settled=true;$('confirm').close();resolve(value)}$('acceptConfirm').onclick=()=>finish(true);$('cancelConfirm').onclick=()=>finish(false);$('confirm').oncancel=event=>{event.preventDefault();finish(false)}})}
 let publishing=false;
-async function publish(){if(publishing)return;$('toast').classList.add('hidden');publishing=true;$('publishHost').disabled=true;$('editorMessage').classList.add('hidden');try{const prepared=await prepareDraft(), {host}=prepared;const fields=['domains','enabled','https','rewrites','proxies','statics','acl','limits','monitor','affinityRules'];const changes=fields.filter(field=>JSON.stringify(current.current?.[field])!==JSON.stringify(host[field])).map(field=>`${field}\n原配置：${JSON.stringify(current.current?.[field]??null,null,2)}\n新配置：${JSON.stringify(field==='monitor'?monitorDiffValue(host[field]):host[field],null,2)}`).join('\n\n');if(!await confirmAction('发布 Host 配置','配置通过校验后生效。各节点独立确认，已有连接继续使用原证书。',changes||'配置没有变化','确认发布'))return;await save(false,prepared);current=await api('publish',{host:{id:host.id},revision:current.revision});$('editor').close();toast(`发布成功 · v${current.version}；节点生效状态见 Host 列表`);await refreshHosts()}finally{publishing=false;$('publishHost').disabled=false}}
+async function publish(){if(publishing)return;$('toast').classList.add('hidden');publishing=true;$('publishHost').disabled=true;$('editorMessage').classList.add('hidden');try{const prepared=await prepareDraft(), {host}=prepared;const fields=['domains','enabled','https','rewrites','proxies','statics','acl','limits','monitor','affinityRules','forward'];const changes=fields.filter(field=>JSON.stringify(current.current?.[field])!==JSON.stringify(host[field])).map(field=>`${field}\n原配置：${JSON.stringify(current.current?.[field]??null,null,2)}\n新配置：${JSON.stringify(field==='monitor'?monitorDiffValue(host[field]):host[field],null,2)}`).join('\n\n');if(!await confirmAction('发布 Host 配置',host.enabled&&host.forward?.enabled&&fpLegacy?.enabled?'此发布会将旧全局正向代理迁入 Host，未匹配 HTTPS 入口的代理请求会被拒绝。':'配置通过校验后生效。各节点独立确认，已有连接继续使用原证书。',changes||'配置没有变化','确认发布'))return;await save(false,prepared);current=await api('publish',{host:{id:host.id},revision:current.revision});$('editor').close();toast(`发布成功 · v${current.version}；节点生效状态见 Host 列表`);await refreshHosts()}finally{publishing=false;$('publishHost').disabled=false}}
 function renderHistory(){$('historyRows').innerHTML=[...(current.history||[])].reverse().map(item=>`<div class="history-card"><div><strong>v${item.version}</strong><p class="muted">${esc(new Date(item.time).toLocaleString())} · ${esc(item.actor)}</p><p>${esc(item.host.domains.join(', '))}</p></div><button type="button" data-rollback="${item.version}" >恢复此版本</button></div>`).join('')||'<div class="empty"><p>尚无发布记录。</p></div>';$('historyRows').querySelectorAll('[data-rollback]').forEach(button=>button.onclick=()=>run(()=>hostOperation(async()=>{const version=Number(button.dataset.rollback);if(!await confirmAction('恢复历史版本',`以 v${version} 的配置创建并发布一个新版本。`,'','恢复并发布'))return;current=await api('rollback',{host:{id:current.draft.id},version,revision:current.revision});$('editor').close();await refreshHosts();toast('历史配置已重新发布')})))}
 async function showEvents(){const events=await api('events');$('eventRows').innerHTML=events.map(event=>`<tr><td>${esc(new Date(event.time).toLocaleString())}</td><td>${esc(event.type)}</td><td>${esc(event.hostID||event.hostId||'—')}<br><span class="muted">${esc(event.ruleID||event.ruleId||'')}</span></td><td>${esc(event.action)}${event.version?' · v'+event.version:''}</td><td>${esc(event.message||event.actor||'—')}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">尚无管理日志</td></tr>'}
 async function showSettings(){const [settings,online]=await Promise.all([api('settings'),api('nodes')]);$('nodeRows').innerHTML=online.map(node=>`<tr><td>${esc(node.id)}</td><td>${node.revision}</td><td>${esc(new Date(node.lastSeen).toLocaleString())}</td><td><span class="badge ${node.error?'bad':'good'}">${esc(node.error||'正常')}</span></td></tr>`).join('');const items=[['分片调度',String(settings.affinity?.shardTables||0)+' 张表；主节点 '+(settings.affinity?.shardLeader||'无需调度')],['分片就绪',settings.affinity?.shardReady===false?'同步中':'已就绪'],['保持同步',settings.affinity?.error?'同步异常：'+settings.affinity.error:settings.affinity?.ready?'已就绪':'同步中'],['保持映射',String(settings.affinity?.entries||0)+' 条；待同步 '+String(settings.affinity?.pending||0)+' 条'],['保持冲突',String(settings.affinity?.conflicts||0)+' 次（保留各节点已有归属）'],['监听',settings.listen||'自动选择'],['管理地址',settings.adminDisabled?'已关闭':settings.adminListen],['计数部署',settings.cluster?'集群（Redis）':'单机'],['监控频率','默认每 60 秒检查；页面每 30 秒刷新'],['监控存储',(settings.cluster?'Redis':'本机文件')+' · 每 Host 最近 10 条检查 + 24 小时/30 天统计'],['运行日志保留',(settings.logRetentionDays||30)+' 天（仅清理本应用日期日志）'],['客户端 IP',JSON.stringify(settings.clientIP)],['自动证书',settings.acmeAcceptTerms?'已接受 ACME 条款':'未启用'],['证书邮箱',settings.acmeEmail||'未配置'],['证书服务',settings.acmeDirectory||'Let’s Encrypt production']];$('settingsList').innerHTML=items.map(([key,value])=>`<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('');}
 
-const gatewayPages=['hosts','forward','certificates','events','settings','keys','registry','monitor','deployment','nodes','logs'];
+const gatewayPages=['hosts','layer4','certificates','events','settings','keys','registry','monitor','deployment','nodes','logs'];
 const resourceDialogs={keys:'keyDialog',certificates:'libraryDialog'};
 function gatewayRoute(){
   const hash=new URLSearchParams(location.hash.slice(1));
   const name=hash.get('gatewayPage');
-  return {name:name==='registry'?'deployment':name==='monitor'&&hash.get('gatewayAction')==='logs'?'logs':gatewayPages.includes(name)?name:'hosts',action:hash.get('gatewayAction'),id:hash.get('gatewayID')};
+  return {name:name==='forward'?'hosts':name==='registry'?'deployment':name==='monitor'&&hash.get('gatewayAction')==='logs'?'logs':gatewayPages.includes(name)?name:'hosts',action:hash.get('gatewayAction'),id:hash.get('gatewayID')};
 }
 function gatewayHash(name,action,id){
   const hash=new URLSearchParams(location.hash.slice(1));
@@ -250,6 +258,9 @@ async function restorePage(){
   }
   const request=++gatewayRouteRequest;
   const {name,action,id}=gatewayRoute();
+  if($('app').dataset.page==='layer4'&&!loadLayer4.mayLeave()){
+    history.replaceState(null,'',gatewayHash('layer4'));return;
+  }
   for(const dialogID of Object.values(resourceDialogs)){
     const dialog=$(dialogID);
     if(dialog.open)dialog.close();
@@ -275,7 +286,7 @@ async function restorePage(){
   else openLibrary(record||null);
 }
 if(typeof window!=='undefined')window.addEventListener('hashchange',()=>{if(session)run(restorePage)});
-async function page(name){if(name!=='logs'&&$('app').dataset.page==='logs')stopApplicationLogTail();$('app').dataset.page=name;syncDeploymentTopologyStream();$('deploymentHeaderActions').classList.toggle('hidden',name!=='deployment');State.gatewayPage=name;for(const value of ['hosts','forward','certificates','events','settings','keys','registry','monitor','deployment','nodes','logs'])$(value+'Page').classList.toggle('hidden',value!==name);$('toolbar').classList.toggle('hidden',name!=='hosts');updateGatewayHeading(name);if(name==="forward"){clearKeySecret();return loadForward()}if(name==='hosts'){await refreshHosts();syncHostSelection()}if(name==='certificates'){clearKeySecret();return showCertificates()};if(name==='events')await showEvents();if(name==='settings')await showSettings();if(name==='keys')return showKeys();clearKeySecret();if(name==='registry')await showRegistry();if(name==='monitor')await showMonitor();if(name==='deployment')await showDeployment();if(name==='nodes')await showDockerNodes();if(name==='logs')await showApplicationLogs()}
+async function page(name){if(name!=='logs'&&$('app').dataset.page==='logs')stopApplicationLogTail();$('app').dataset.page=name;syncDeploymentTopologyStream();$('deploymentHeaderActions').classList.toggle('hidden',name!=='deployment');State.gatewayPage=name;for(const value of ['hosts','layer4','certificates','events','settings','keys','registry','monitor','deployment','nodes','logs'])$(value+'Page').classList.toggle('hidden',value!==name);$('toolbar').classList.toggle('hidden',name!=='hosts');updateGatewayHeading(name);if(name==="layer4"){clearKeySecret();return loadLayer4()}if(name==='hosts'){await refreshHosts();syncHostSelection()}if(name==='certificates'){clearKeySecret();return showCertificates()};if(name==='events')await showEvents();if(name==='settings')await showSettings();if(name==='keys')return showKeys();clearKeySecret();if(name==='registry')await showRegistry();if(name==='monitor')await showMonitor();if(name==='deployment')await showDeployment();if(name==='nodes')await showDockerNodes();if(name==='logs')await showApplicationLogs()}
 async function run(action){try{await action()}catch(error){const id=$('editor').open&&$('app').dataset.page==='hosts'?'editorMessage':null;if(id){$(id).textContent=error.message;$(id).classList.remove('hidden')}else toast(error.message)}}
 $('loginForm').onsubmit=async event=>{event.preventDefault();$('loginError').textContent='';try{session=await api('login',{password:$('loginPassword').value});$('loginPassword').value='';await enter()}catch(error){$('loginError').textContent=error.message}};
 $('logout').onclick=event=>{event.preventDefault();run(async()=>{await api('logout',{});showLogin()});};document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>selectTab(button.dataset.tab));$('newHost').onclick=$('emptyCreate').onclick=()=>run(()=>chooseHost(null));$('search').oninput=renderHosts;$('closeEditor').onclick=()=>run(()=>chooseHost());$('httpsMode').onchange=certificateMode;$('addRoute').onclick=()=>openRuleEditor('route');$('addLimit').onclick=()=>openRuleEditor('limit');$('saveDraft').onclick=()=>run(()=>hostOperation(save));$('publishHost').onclick=()=>run(()=>hostOperation(publish));$('deleteHost').onclick=()=>run(()=>hostOperation(async()=>{if(!await confirmAction('移入回收站','此 Host 将退出托管配置，草稿、发布配置和历史保留，可在回收站恢复。','这会影响线上请求；同域名本地 / 旧 Redis 配置（如果存在）仍可能生效。','移入回收站'))return;await api('delete',{host:{id:current.draft.id},revision:current.revision});$('editor').close();await refreshHosts()}));$('uploadCertificate').onclick=()=>run(()=>hostOperation(async()=>{const certificate=$('certificateFile').files[0],key=$('keyFile').files[0];if(!certificate||!key)throw Error('请选择证书和私钥文件');if(certificate.size>262144||key.size>65536)throw Error('证书或私钥文件过大');await save();current=await api('certificate',{host:{id:current.draft.id},revision:current.revision,certificate:await certificate.text(),key:await key.text()});$('certificateFile').value='';$('keyFile').value='';$('certificateSummary').textContent='证书已保存到草稿，发布后生效。';updateEditorStatus();hostBaseline=hostSnapshot();toast('证书已加密保存')}));$('previewHost').onclick=()=>run(openTests);$('closePreview').onclick=()=>$('preview').close();$('configTestTab').onclick=()=>selectTestTab('config');$('businessTestTab').onclick=()=>selectTestTab('business');$('retestConfig').onclick=checkConfiguration;$('previewForm').onsubmit=event=>{event.preventDefault();testUpstream()};$('resetTestParams').onclick=()=>{resetTestParameters();testUpstream()};$('refreshEvents').onclick=()=>run(showEvents);$('refreshSettings').onclick=()=>run(showSettings);$('export').onclick=()=>run(async()=>{const records=await api('export');const url=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='gateway-hosts.json';link.click();URL.revokeObjectURL(url)});$('import').onclick=()=>$('importFile').click();$('importFile').onchange=()=>run(async()=>{const file=$('importFile').files[0];if(!file)return;if(file.size>1048576)throw Error('导入文件不得超过 1 MiB');const records=JSON.parse(await file.text());if(!Array.isArray(records))throw Error('请选择 Host 导出文件');for(const record of records){const host=record.draft||record;const existing=hosts.find(item=>item.draft.id===host.id);await api('draft',{host,revision:existing?.revision||0})}$('importFile').value='';await refreshHosts();toast('配置已导入草稿；上传证书的私钥需重新提供')});
@@ -430,64 +441,81 @@ function renderAffinityRules(){renderRuleList('affinity',affinityRules,'affinity
 function collectAffinityRules(){return affinityRules.map(r=>{const copy=clone(r);if(copy.mappingText!==undefined){try{copy.affinity.mappings=JSON.parse(copy.mappingText)}catch{throw Error('会话保持的手动映射需要合法 JSON 数组')}delete copy.mappingText}if(copy.affinity.mode!=='hash'){delete copy.affinity.hashStrategy}if(!Array.isArray(copy.affinity.mappings||[]))throw Error('手动映射必须是数组');return copy})}
 $('addAffinity').onclick=()=>openRuleEditor('affinity');
 
-let fpDraft,fpOriginal,fpLoad=0;
-function fpSpec(kind){
- const isACL=kind==='acl',key=isACL?'acl':'limits';
- const spec={...ruleKinds[kind],forward:true,items:()=>fpDraft[key],render:()=>{renderForwardRules(kind);forwardChanged()}};
- if(isACL)spec.create=()=>newACLRow($('fpDefault').value);
- return spec;
+let fpDraft,fpOriginal,fpLegacy,fpLoad=0,monitorEdited=false;
+$('monitoringTab').addEventListener('input',()=>{monitorEdited=true});
+function syncForwardMonitor(){
+ if(monitorEdited||current.revision&&current.draft.monitor?.configured||$('monitorURL').value.trim())return;
+ const pure=fpDraft.enabled&&!routes.some(r=>r.type==='proxy');
+ $('monitorEnabled').checked=pure?false:current.draft.monitor?.enabled??true;
+ $('fpMonitor').hidden=!pure;
 }
-function renderForwardRules(kind){
- const acl=kind==='acl',id=acl?'fpACL':'fpLimits',spec=fpSpec(kind),items=spec.items();
- $(id+'Count').textContent=items.length;
- if(acl)return renderACLList($(id),spec,$('fpDefault').value);
- if(items.length)renderRuleList(kind,items,id,limitSummary,undefined,spec);
- else $(id).innerHTML='<div class="fp-empty"><strong>未设置请求额度</strong><p>可按客户端 IP 分别计数，也可共用一份额度。</p></div>';
+function isOldForward(f){
+ return !!(f?.backend||f?.authApp||f?.authBackends||f?.acl?.length||f?.limits?.length||f?.disableHTTP||f?.disableConnect);
+}
+function renderForwardRules(){
+ renderRuleList('forward',fpDraft.rules,'fpRows',r=>[r.disabled?'已停用':'',r.path||'任意路径',matchSummary(r.match),'→ '+r.target].filter(Boolean).join(' · '));
+ forwardChanged();
 }
 function forwardChanged(){
  if(!fpDraft)return;
- Object.assign(fpDraft,{enabled:$('fpEnabled').checked,backend:$('fpBackend').value.trim(),disableHTTP:!$('fpHttp').checked,disableConnect:!$('fpConnect').checked});
+ fpDraft.enabled=$('fpEnabled').checked;
+ if(!isOldForward(fpDraft))fpDraft.defaultTarget=$('fpDefaultTarget').value.trim();
  const dirty=JSON.stringify(fpDraft)!==JSON.stringify(fpOriginal);
- $('fpSave').disabled=$('fpReset').disabled=!dirty;
- $('fpStatus').textContent=dirty?'有未保存的修改':fpOriginal.enabled?'已启用':'已关闭';
+ $('fpReset').disabled=!dirty;
+ $('fpStatus').textContent=dirty?'随 Host 草稿保存':fpDraft.enabled?'已配置':'已关闭';
 }
-function resetForward(){
- fpDraft=clone(fpOriginal);
- $('fpDefault').value=fpDraft.defaultAction||'allow';
- $('fpEnabled').checked=fpDraft.enabled;
- $('fpHttp').checked=!fpDraft.disableHTTP;
- $('fpConnect').checked=!fpDraft.disableConnect;
- $('fpBackend').value=fpDraft.backend;
- renderForwardRules('acl');renderForwardRules('limit');forwardChanged();
+function collectForward(){
+ forwardChanged();
+ const f=clone(fpDraft);
+ if(!f.enabled&&!f.defaultTarget&&!f.rules.length&&!isOldForward(f))return null;
+ return f;
 }
-function lockForward(busy){
- $('fpConfig').disabled=$('fpEnabled').disabled=busy;
- if(busy)$('fpSave').disabled=$('fpReset').disabled=true;
+function resetForward(value=fpOriginal){
+ fpDraft=clone(value);fpDraft.rules??=[];
+ const old=isOldForward(fpDraft);
+ $('fpUpgrade').hidden=!old;
+ $('fpConfig').disabled=$('fpAdd').disabled=old;
+ $('fpEnabled').checked=!!fpDraft.enabled;
+ $('fpDefaultTarget').value=fpDraft.defaultTarget||fpDraft.backend||'';
+ renderForwardRules();
 }
-async function loadForward(){
+function fillForward(host){
+ $('fpMonitor').hidden=true;
+ $('hostForwardDefault').value=host.forwardDefaultAction||'deny';
  const load=++fpLoad;
- lockForward(true);
- $('fpStatus').textContent='正在加载…';
- const f=await api('forward');
- if(load!==fpLoad)return;
- fpOriginal=f;resetForward();lockForward(false);
- api('services').then(items=>{$('fpServices').innerHTML=items.map(item=>`<option value="${esc(item.name)}"></option>`).join('')}).catch(()=>{});
+ fpOriginal=clone(host.forward||{enabled:false,defaultTarget:'',rules:[]});
+ fpOriginal.rules??=[];
+ fpLegacy=null;
+ $('fpImport').hidden=$('fpLegacy').hidden=true;
+ resetForward();
+ api('forward').then(old=>{
+  if(load!==fpLoad||!old.enabled)return;
+  fpLegacy=old;
+  $('fpImport').hidden=$('fpLegacy').hidden=false;
+ }).catch(()=>{});
 }
-$('fpReset').onclick=resetForward;
-$('fpAddACL').onclick=()=>openRuleEditor('acl',-1,fpSpec('acl'));
-$('fpAddLimit').onclick=()=>openRuleEditor('limit',-1,fpSpec('limit'));
-for(const id of ['fpEnabled','fpHttp','fpConnect','fpBackend'])$(id).oninput=forwardChanged;
-$('fpSave').onclick=async()=>{
- const load=++fpLoad;
- lockForward(true);
- try{
- if(fpDraft.enabled&&!fpDraft.backend)throw Error('请填写上游应用标识或代理地址');
- if(fpDraft.enabled&&fpDraft.disableHTTP&&fpDraft.disableConnect)throw Error('请至少选择一种接入方式');
- const saved=await api('forward',fpDraft);
- if(load!==fpLoad)return;
- fpOriginal=saved;resetForward();$('fpStatus').textContent='配置已生效';
- }catch(e){forwardChanged();$('fpStatus').textContent=e.message}
- finally{if(load===fpLoad)lockForward(false)}
-};
-
-$('fpDefault').onchange=()=>{fpDraft.defaultAction=$('fpDefault').value;renderForwardRules('acl');forwardChanged()};
+function convertForward(old){
+ if(!confirm('确认代理服务已接管身份验证？原访问控制和限流将按方向迁入 Host，发布后由上游处理凭据。'))return;
+ const migrate=(existing,rows)=>{
+  for(const r of existing)r.direction||='reverse';
+  for(const row of rows||[]){
+   const item={...clone(row),direction:'forward'};
+   if(existing.some(r=>r.id===item.id))item.id=newID();
+   existing.push(item);
+  }
+ };
+ migrate(aclRules,old.acl);migrate(limits,old.limits);
+ for(const [disabled,kind] of [[old.disableHTTP,'http'],[old.disableConnect,'connect']]){
+  if(disabled)aclRules.unshift({...newACLRow('allow'),direction:'forward',conditions:[{source:'proxy',operator:'equals',value:kind}]});
+ }
+ $('hostForwardDefault').value=old.defaultAction||'allow';
+ resetForward({revision:old.revision||0,enabled:old.enabled,defaultTarget:old.backend||'',rules:[]});
+ fpOriginal=clone(fpDraft);
+ renderACL();renderLimits();syncForwardMonitor();
+}
+$('fpImport').onclick=()=>{if(fpLegacy)convertForward(fpLegacy)};
+$('fpConvert').onclick=()=>convertForward(fpDraft);
+$('fpReset').onclick=()=>{resetForward();syncForwardMonitor()};
+$('fpAdd').onclick=()=>openRuleEditor('forward');
+$('fpEnabled').onchange=()=>{forwardChanged();syncForwardMonitor()};
+$('fpDefaultTarget').oninput=forwardChanged;

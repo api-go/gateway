@@ -13,11 +13,12 @@ import (
 
 // ACLRule is evaluated in list order. A matching exception skips this row.
 type ACLRule struct {
-	ID      string
-	Enabled bool
-	Scope   []MatchCondition
-	Allow   []ACLGrant // OR; conditions within each grant are ANDed.
-	Mode    string     // enforce (default) or observe
+	Direction string
+	ID        string
+	Enabled   bool
+	Scope     []MatchCondition
+	Allow     []ACLGrant // OR; conditions within each grant are ANDed.
+	Mode      string     // enforce (default) or observe
 
 	Except     []ACLGrant
 	Name       string
@@ -163,6 +164,11 @@ func orderedRow(rule ACLRule) bool {
 	return rule.Action != "" || len(rule.Conditions) > 0 || rule.Script != "" || rule.TimeoutMS != 0
 }
 func validateACL(rules []ACLRule) error {
+	for _, r := range rules {
+		if !validDirection(r.Direction) {
+			return fmt.Errorf("invalid ACL direction")
+		}
+	}
 	if len(rules) > 100 {
 		return fmt.Errorf("ACL supports at most 100 rules")
 	}
@@ -288,7 +294,11 @@ func aclScript(request *service.Request, pool *js.Pool, timeoutMS int) (bool, st
 	if timeoutMS == 0 {
 		timeoutMS = 10
 	}
-	input := map[string]any{"host": normalizedHost(request.Host), "path": request.URL.Path, "method": request.Method, "ip": request.ClientIp(), "ua": request.UserAgent(), "headers": request.Request.Header.Clone(), "session": requestValue(request, "session", "")}
+	headers := request.Request.Header.Clone()
+	headers.Del("Proxy-Authorization")
+	headers.Del("Access-Token")
+	stripForwardContext(headers)
+	input := map[string]any{"host": normalizedHost(request.Host), "port": requestValue(request, "port", ""), "proxy": requestValue(request, "proxy", ""), "path": request.URL.Path, "method": request.Method, "ip": request.ClientIp(), "ua": request.UserAgent(), "headers": headers, "session": requestValue(request, "session", "")}
 	cookies := map[string]string{}
 	for _, cookie := range request.Request.Cookies() {
 		cookies[cookie.Name] = cookie.Value

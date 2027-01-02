@@ -35,12 +35,16 @@ const healthPath = "/healthz"
 const stateCAS = `local current=redis.call('GET',KEYS[1]) or ''; if current~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`
 
 type activeHosts struct {
-	forward      func(*service.Request, *service.Response) bool
-	hosts        map[string]HostRecord
-	adminIPACL   map[string]*ACL
-	adminPortACL map[string]*ACL
+	streams         map[string]*streamRule
+	forward         forwardGate
+	forwardByName   map[string]forwardGate
+	forwardMigrated bool
+	hosts           map[string]HostRecord
+	adminIPACL      map[string]*ACL
+	adminPortACL    map[string]*ACL
 }
 type Manager struct {
+	streamStats                   sync.Map
 	ingressRoots                  map[string]string
 	originPool                    *http.Transport
 	overview                      atomic.Pointer[deploymentOverviewCache]
@@ -250,17 +254,24 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 		return nil, err
 	}
 	m.acme.Store(newCertificateManager(m, m.acmeSettingsLocked()))
+	server.SetTransportHandler(m)
 	server.SetCertificateProvider(func(info *tls.ClientHelloInfo) (*tls.Certificate, error) { return m.acme.Load().getCertificate(info) })
-	server.SetRequestGate(func(request *service.Request, response *service.Response) bool {
-		if request.Method == http.MethodConnect || request.URL.IsAbs() {
-			if a := m.active.Load(); a != nil && a.forward != nil {
-				return a.forward(request, response)
+	server.SetProxyRequestGate(func(request *service.Request, response *service.Response) bool {
+		if explicitProxyRequest(request.Request) {
+			defer request.Request.Header.Del("Proxy-Authorization")
+			a := m.active.Load()
+			if gate := a.proxyFor(request.TLS); gate != nil {
+				return gate(request, response)
 			}
-			if request.Method == http.MethodConnect {
-				response.WriteHeader(403)
+			// An origin-only installation also accepts absolute-form URIs
+			// for its own configured reverse routes (RFC 9112, §3.2.2).
+			if request.Method == http.MethodConnect || a == nil || a.forwardMigrated || request.Request.Header.Get("Proxy-Authorization") != "" {
+				response.WriteHeader(http.StatusForbidden)
 				return true
 			}
 		}
+		request.Request.Header.Del("Proxy-Authorization")
+		stripForwardContext(request.Request.Header)
 		// Keep the retired endpoint out of public ingress even for catch-all proxies.
 		if request.URL.Path == "/_discover/health" {
 			response.WriteHeader(http.StatusNotFound)
@@ -431,7 +442,15 @@ func (m *Manager) applyLocked() error {
 	}
 	registry := map[string]*service.PreparedHostPolicy{}
 	active := &activeHosts{hosts: map[string]HostRecord{}, adminIPACL: map[string]*ACL{}, adminPortACL: map[string]*ACL{}}
-	active.forward, err = m.prepareForward(m.state.Forward)
+	if err = m.prepareStreams(active); err != nil {
+		return err
+	}
+	active.forward, err = m.prepareForward(m.state.Forward, "@forward", m.state.Forward.Revision)
+	active.forwardByName = make(map[string]forwardGate)
+	active.forwardMigrated = m.state.ForwardMigrated
+	if active.forwardMigrated && active.forward != nil {
+		return errors.New("global proxy has been migrated")
+	}
 	if err != nil {
 		return err
 	}
@@ -448,6 +467,17 @@ func (m *Manager) applyLocked() error {
 		if err != nil {
 			return fmt.Errorf("Host %s: %w", id, err)
 		}
+		var gate forwardGate
+		if host.Enabled && host.Forward != nil && host.Forward.Enabled {
+			active.forwardMigrated = true
+			gate, err = m.prepareForward(host.forwardSettings(), id, record.Version)
+			if err != nil {
+				return fmt.Errorf("Host %s: %w", id, err)
+			}
+			if active.forward != nil {
+				return errors.New("cannot combine global and Host forwarding")
+			}
+		}
 		var adminACL *ACL
 		for _, domain := range host.Domains {
 			if port, ok := adminWildcardPort(domain); ok {
@@ -456,7 +486,7 @@ func (m *Manager) applyLocked() error {
 				}
 				var acl *ACL
 				if host.Enabled {
-					acl, err = NewACLWithDefault(host.ACL, host.DefaultAction)
+					acl, err = NewACLWithDefault(host.accessRules(false), host.DefaultAction)
 					if err != nil {
 						return fmt.Errorf("Host %s: %w", id, err)
 					}
@@ -466,7 +496,7 @@ func (m *Manager) applyLocked() error {
 			}
 			if ip := net.ParseIP(strings.Trim(domain, "[]")); ip != nil && host.Enabled && (len(host.ACL) != 0 || host.DefaultAction == "deny") {
 				if adminACL == nil {
-					adminACL, err = NewACLWithDefault(host.ACL, host.DefaultAction)
+					adminACL, err = NewACLWithDefault(host.accessRules(false), host.DefaultAction)
 					if err != nil {
 						return fmt.Errorf("Host %s: %w", id, err)
 					}
@@ -477,6 +507,7 @@ func (m *Manager) applyLocked() error {
 				return fmt.Errorf("domain %s belongs to multiple Hosts", domain)
 			}
 			registry[domain] = prepared
+			active.forwardByName[domain] = gate
 		}
 		active.hosts[id] = record
 		versions[id] = record.Version
@@ -524,7 +555,7 @@ func (m *Manager) prepareHost(host Host, version int64) (*service.PreparedHostPo
 		return service.PrepareHostPolicy(service.HostPolicy{Gate: func(r *service.Request, w *service.Response) bool { w.WriteHeader(503); return true }})
 	}
 
-	policy := service.HostPolicy{Proxies: host.Proxies, Rewrites: host.Rewrites, Statics: host.Statics, ForceHTTPS: host.HTTPS.Force}
+	policy := service.HostPolicy{CompileProxyMatch: compileProxyMatch, Proxies: host.Proxies, Rewrites: host.Rewrites, Statics: host.Statics, ForceHTTPS: host.HTTPS.Force}
 	adaptive := host.HTTPS.Mode == "" || host.HTTPS.Mode == "adaptive"
 	if adaptive {
 		policy.ForceHTTPS = false
@@ -575,12 +606,12 @@ func (m *Manager) prepareHost(host Host, version int64) (*service.PreparedHostPo
 		}
 		policy.Certificate = &certificate
 	}
-	acl, err := compileACL(host.ACL, host.DefaultAction)
+	acl, err := compileACL(host.accessRules(false), host.DefaultAction)
 	if err != nil {
 		return nil, err
 	}
 	limits := make([]*compiledLimit, 0, len(host.Limits))
-	for _, rule := range host.Limits {
+	for _, rule := range host.quotas(false) {
 		compiled, err := compileLimit(rule)
 		if err != nil {
 			return nil, err
@@ -686,6 +717,19 @@ func (m *Manager) SaveDraft(host Host, expected int64, actor string) (HostRecord
 	if err := m.prepareMonitorSecrets(&host, record.Draft); err != nil {
 		return HostRecord{}, err
 	}
+	if f := host.Forward; f != nil {
+		for i := range f.ACL {
+			if f.ACL[i].ID == "" {
+				f.ACL[i].ID = "acl-" + encoding.Hex(safe.MakeSafeToken(12))
+			}
+		}
+		for i := range f.Limits {
+			if f.Limits[i].ID == "" {
+				f.Limits[i].ID = "limit-" + encoding.Hex(safe.MakeSafeToken(12))
+			}
+		}
+		f.ACL, _ = orderedACL(f.ACL)
+	}
 	for index := range host.ACL {
 		if host.ACL[index].ID == "" {
 			host.ACL[index].ID = "acl-" + encoding.Hex(safe.MakeSafeToken(12))
@@ -737,6 +781,15 @@ func (m *Manager) Publish(id string, expected int64, actor string) (HostRecord, 
 	record.Revision++
 	record.Version++
 	current := record.Draft
+	if current.Enabled && current.Forward != nil && current.Forward.Enabled && !next.ForwardMigrated {
+		// Retire the legacy gate in the same CAS as the first Host publication.
+		// A later rollback or deletion must never re-enable a global fallback.
+		if next.Forward.Enabled {
+			addAudit(&next, Event{Type: "forward", HostID: id, Action: "migrate", Actor: actor})
+		}
+		next.Forward = ForwardConfig{Revision: next.Forward.Revision + 1}
+		next.ForwardMigrated = true
+	}
 	record.Current = &current
 	record.History = append(record.History, HostVersion{Version: record.Version, Host: current, Time: time.Now(), Actor: actor})
 	if len(record.History) > 20 {
@@ -865,6 +918,7 @@ func (m *Manager) Events() []Event {
 	return events
 }
 func (m *Manager) ackLocked() {
+	m.status.Transports = m.streamStatus()
 	m.status.LastSeen = time.Now()
 	if m.affinity != nil {
 		m.status.AffinityReady = m.affinity.ready.Load()
@@ -1015,6 +1069,14 @@ func (m *Manager) CheckHost(host Host) error {
 	return m.validatePublicationLocked(host, record.Version+1)
 }
 func (m *Manager) validatePublicationLocked(host Host, version int64) error {
+	if host.Enabled && host.Forward != nil && host.Forward.Enabled {
+		if m.state.Forward.Enabled && host.Forward.Revision != m.state.Forward.Revision {
+			return ErrConflict
+		}
+		if _, err := m.prepareForward(host.forwardSettings(), host.ID, version); err != nil {
+			return err
+		}
+	}
 	if host.Monitor.Enabled && host.Monitor.Configured {
 		if input, err := m.monitorInput(host); err != nil {
 			return fmt.Errorf("监控设置：%w", err)

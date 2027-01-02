@@ -1,4 +1,4 @@
-# Gateway v1.5.48
+# Gateway v1.5.49
 
 在服务编辑弹窗将最少实例数设为 0，最多实例数会同步归零。保存并发布、等待实例停止后，可在左下角删除服务。删除会同时清除发布记录。调用 DELETE /api/v1/deployment/apps 时传入 id 和当前 revision，遇到版本冲突请刷新。
 
@@ -57,7 +57,7 @@ API：`Manager.Trash() []DeletedHost`、`Manager.Restore(id, expected, actor) (H
 
 在 `gateway.yaml` 中设置 `HealthHostID: gateway-probe`，将本机 `GET /healthz` 绑定到 ID 为 `gateway-probe` 的已发布、启用的 Host。探针使用该 Host 的域名，经过现有 Host ACL 和限流后返回 `200 OK`。可用精确路径 `/healthz` 的 ACL 范围配置放行条件。留空时不启用本机探针。其他 Host 的 `/healthz` 继续按各自的规则路由到上游。Gateway 入口的 `/_discover/health` 返回 `404`。
 
-Host 和正向代理分别设置 `DefaultAction`（allow 或 deny，省略为 allow）。按列表从上到下匹配，首条命中的执行规则决定结果。停用行跳过，观察行只记录。未命中时使用默认策略。编辑器支持拖动或上下移动，新行默认选择与默认策略相反的动作。Host 保存草稿并发布后生效，正向代理单独保存生效。
+Host 和正向代理分别设置 `DefaultAction`（allow 或 deny，省略为 allow）。按列表从上到下匹配，首条命中的执行规则决定结果。停用行跳过，观察行只记录。未命中时使用默认策略。编辑器支持拖动或上下移动，新行默认选择与默认策略相反的动作。正向与反向代理都随 Host 草稿一起发布。
 
 ```yaml
 DefaultAction: deny
@@ -588,7 +588,19 @@ URL 代理（包括内网 IP）默认过滤 Discover 治理头。仅对可信目
 
 启动命令采用前台模式，如 ./server 或带解释器声明和执行权限的 ./main.py，不创建后台子进程和 PID 文件。一个应用固定一台宿主机、一个实例，切换运行方式前先缩容至零。远程工作目录为 ~/.gateway-process/<应用标识>/work，标准输出写入 logs/console.log。新版本健康检查失败时尝试恢复前一版本，固定端口重启有短暂中断。
 
-全局正向代理默认关闭。通过管理页或管理员 GET/POST /api/v1/forward 读取和更新。开启后 HTTP/1.1 绝对地址请求及 CONNECT 在 Host 规则之前独立处理，两种方式可分别关闭。普通路径请求仍使用 Host。旧 Host 配置不迁移。目标端口须在 1–65535 内。ACL 可用 port 限制目标端口，proxy 区分 http、connect 和 reverse。ACL 可选，未命中时按默认策略处理。ACL 与限流先执行。上游 HTTP 代理可填写应用标识或主机名/IP 加端口，应用标识按请求从 Discover 选择实例。固定地址只用于可信 HTTP 代理，上游链路不额外提供 TLS。无可用实例返回 503，不直连目标。现有隧道保持原实例。Gateway 不解密隧道。
+### Host 正向代理
+
+正反向规则先按访问来源和访问目标筛选，再填写代理目标（服务 / 地址）。新建时访问来源不限，访问目标只预填路径。反向默认为 `/*`，正向默认留空。旧的 `path`、`to` 和拆分的 `toApp`、`toPath` 都可继续使用。未更换目标时编辑器保留旧字段。反向的「匹配路径」保留原有整站、去前缀及正则捕获映射，普通路径条件只筛选请求。正向留空路径可匹配 CONNECT。条件中的目标是请求要访问的域名、端口等，代理目标是实际接收请求的应用或地址。
+
+GW 在同一 HTTPS 入口接受 HTTP/1.1 与 HTTP/2 的正向请求。HTTP/2 连接可同时承载反向请求、明文 HTTP 目标和多个独立的 CONNECT 隧道。每个隧道分别执行授权和路由。此处 CONNECT 只传输 TCP，不支持 CONNECT-UDP。
+
+在 Host 的正向代理列表添加规则，或指定默认目标。客户端使用有证书的 HTTPS 代理入口，外层 TLS SNI 选择 Host。HTTP 绝对地址与 CONNECT 自动识别。普通请求走反向代理。两种规则都能指定来源、目标和可选 JavaScript。条件按顺序求值，脚本只在原生条件通过后执行，脚本错误拒绝请求。CONNECT 只能看到目标主机和端口，有路径的规则不会匹配隧道。反向代理用末尾的 `/*` 设置默认路由。
+
+新配置使用 Host 的 ACL 和限流。规则方向可为全部、正向或反向。正向 ACL 默认拒绝，未设置默认代理且无规则命中也拒绝。目标可用 `orders`、`orders:http`、`http://proxy.example.org:8080` 或 `https://proxy.example.org:8443`。正向目标必须能处理 HTTP 代理协议。选定的代理接收 Proxy-Authorization 并直接返回 407 质询。普通网站不会收到代理凭据。跨主机传送代理凭据时应使用 HTTPS 或经 Discover 认证的服务流。
+
+`Host.Forward` 使用 `ForwardConfig.Rules`（`[]ForwardRule`）和 `DefaultTarget`，规则支持 `Path`、`Target`、`Match`、`Disabled`。反向的 `service.ProxyRule.Match` 和正向的 `ForwardRule.Match` 均可设置 `Conditions`、`Script`、`TimeoutMS`。上游服务处理客户端身份验证。网关移除来路的内部转发上下文。旧版独立认证回调不再执行，依赖回调的请求在迁移前返回 403。
+
+升级整个集群后，在上游接管认证时迁移旧 Host 规则。导入工具会把旧 ACL、限流和协议限制按方向并入 Host。首次发布启用正向代理的 Host 会原子停用旧全局入口。回滚或删除 Host 不会恢复旧全局规则。
 
 ### 本机前台进程的端口交接
 
@@ -603,3 +615,25 @@ URL 代理（包括内网 IP）默认过滤 Discover 治理头。仅对可信目
 ## v1.5.48
 
 使用 Service v1.5.68，日志写入和采集分别依赖 log 与 log/collector v1.5.27。现有采集配置无需调整。
+
+## 四层代理（v1.5.49）
+
+使用 Service v1.5.69 和 Discover v1.5.32。env.yaml 仅声明本机监听，转发规则在后台「四层代理」管理。
+
+```yaml
+service:
+  Listen: ":80|:443,https|:1080,tcp|:5353,udp"
+```
+
+- 通过 `Manager.ChangeLayer4(Layer4Change, actor)` 写入 `Layer4Rule`。管理接口 `POST /api/v1/layer4` 同样支持 `preview`、`draft`、`publish`、`rollback` 和 `delete`。查询返回以监听标识索引的 `Layer4Record` 和按节点分组的 `Layer4Status`。
+- 编辑协议或端口时保留原 `key`，为草稿提供 `draftKey`。保存后原入口继续转发，新键被预留。发布时用原 `key` 和草稿的 `revision`，完成后从新键读取。回滚同时恢复 `Layer4Version.Key` 和对应规则。占用已有规则或草稿的端口会返回 409。
+- 发布历史中的修订号来自网关共享配置。保存草稿更新该规则的 `revision`，发布和回滚还会更新 `version`。其他配置写入也消耗修订号，因此同一条规则的发布修订可能跳号。
+- 一条集群规则对应一个协议和端口，例如 `tcp/1080`。每个节点仅在本机声明的匹配监听上执行。不同 IP 上同协议同端口共用规则。不同端口分别发布。例如前置负载均衡把 443 转到网关 8443，使用 `tcp/8443`。发布不会打开端口。列表只显示规则，预览统计已监听的节点数，逐节点绑定和流量计数可查 `GET /api/v1/layer4`。
+- 目标服务 / 地址支持 `orders`、`orders:rpc`、`tcp://192.0.2.1:443` 和 `udp://[2001:db8::1]:53`。缺失指定端口的实例不会入选。支持轮询、最少连接和基于来源 IP 的会话保持。TCP 在开始传送业务数据前可以重试其他实例。UDP 不提供应用级探活。
+- 新建规则默认停用。来源匹配网关实际看到的对端 IP，前置设备做源地址转换时可能是该设备的地址。后台预填 `*`，单独使用表示允许全部 IPv4 和 IPv6，保存后展开为 `0.0.0.0/0` 和 `::/0`。可改填具体 IP 或网段。空来源不能启用，未匹配拒绝。规则未发布或已停用时拒绝新连接并丢弃数据报。默认每节点每条规则 1024 个连接或会话，拨号超时 5 秒，TCP 空闲 300 秒，UDP 空闲 60 秒。UDP 以本地监听及来源 IP、端口维护会话。更新目标保留既有流，停用或收紧 ACL 时存量 TCP 连接仍需排空，UDP 后续数据报重新检查来源。
+- 预览显示配置校验和匹配节点数，不向上游发送业务数据。修改后可保存草稿、发布、回滚最近 20 个历史版本。删除前先发布停用。共享 Redis 时沿用网关配置修订、CAS 和节点确认机制。升级集群内所有节点后再发布新规则。
+- 纯四层 HTTP、TLS 透传使用 `:443,tcp|:80,tcp` 和两条规则 `tcp/443`、`tcp/80`。后端终止 TLS 并选择网站。相同 TCP 地址只能有一个监听者。管理端口独立。
+- GW 根据所选 Discover 实例的端口能力开启 SOCKS5 UDP 关联。固定地址可写 `socks5://192.0.2.1:1080`。普通 TCP 不检查协议，支持服务端先发数据。UDP 关联复用原 TCP 所选实例，客户端应能访问返回的临时 UDP 端口，不需要固定 UDP 1080 监听。
+- 后端看到的对端是 GW。原始监听不继承 Host 认证或 ACL。不要把免认证代理暴露到公网。SOCKS5 用户名密码协议本身不加密，建议只在受保护的链路上使用。
+
+设置中的「Gateway 集群」展示网关实例，独立「节点」管理部署主机。

@@ -63,6 +63,12 @@ func (m *Manager) trackDeploymentLoad(key string, request *http.Request) {
 	context.AfterFunc(request.Context(), func() { load.active.Add(-1) })
 }
 
+func deploymentBaseApp(service string) string {
+	if app, _, ok := discover.ParseTarget(service); ok {
+		return app
+	}
+	return service
+}
 func (m *Manager) deploymentTrafficNodes(service string, nodes []*discover.NodeInfo) []*discover.NodeInfo {
 	routing := m.deploymentRouting.Load()
 	if routing == nil {
@@ -74,8 +80,9 @@ func (m *Manager) deploymentTrafficNodes(service string, nodes []*discover.NodeI
 	}
 	allowed := make([]*discover.NodeInfo, 0, len(nodes))
 	for _, node := range nodes {
-		host, _, _ := net.SplitHostPort(node.Addr)
-		if assigned[host] || assigned[node.Addr] {
+		primary := node.PrimaryAddr()
+		host, _, _ := net.SplitHostPort(primary)
+		if assigned[host] || assigned[primary] {
 			allowed = append(allowed, node)
 		}
 	}
@@ -88,10 +95,10 @@ func (m *Manager) trackDeploymentSelection(service string, node *discover.NodeIn
 		return false
 	}
 	if _, ok := routing.Services[service]; ok {
-		host, _, _ := net.SplitHostPort(node.Addr)
+		host, _, _ := net.SplitHostPort(node.PrimaryAddr())
 		m.trackDeploymentLoad(service, request)
 		m.trackDeploymentLoad(service+"@"+host, request)
-		m.trackDeploymentLoad(service+"@"+node.Addr, request)
+		m.trackDeploymentLoad(service+"@"+node.PrimaryAddr(), request)
 		return true
 	}
 	return false

@@ -421,14 +421,14 @@ async function showDockerNodes(){
 }
 $('renameNode').onclick=()=>{
   const node=dockerNodes[selectedDockerNode];
-  $('nodeName').value=node.name||node.id;
+  $('deploymentNodeName').value=node.name||node.id;
   $('renameDialog').showModal();
-  $('nodeName').select();
+  $('deploymentNodeName').select();
 };
 $('renameForm').onsubmit=event=>{
   event.preventDefault();
   run(async()=>{
-    await deploymentPut('nodes/name',{id:selectedDockerNode,name:$('nodeName').value.trim()});
+    await deploymentPut('nodes/name',{id:selectedDockerNode,name:$('deploymentNodeName').value.trim()});
     $('renameDialog').close();
     await showDockerNodes();
   });

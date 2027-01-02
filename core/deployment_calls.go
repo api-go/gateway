@@ -170,7 +170,13 @@ func (m *Manager) updateIngressCalls(roots map[string]string) bool {
 		if e != nil {
 			return false
 		}
-		set[target] = "http:" + string(token)
+		scheme := "http:"
+		// Respect the configured reverse proxy deadline for managed Discover
+		// targets as well as direct origins. Leave the SDK default when unset.
+		if m.server != nil && m.server.Config.RedirectTimeout > 0 {
+			scheme = fmt.Sprintf("http:%dms:", m.server.Config.RedirectTimeout)
+		}
+		set[target] = scheme + string(token)
 		safe.ZeroMemory(token)
 	}
 	for target := range m.ingressRoots {

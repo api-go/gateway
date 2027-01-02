@@ -62,20 +62,22 @@ type AffinityRule struct {
 }
 
 type Host struct {
-	AffinityRules []AffinityRule
-	Affinity      AffinityConfig
-	Monitor       MonitorConfig
-	ID            string
-	Name          string
-	Domains       []string
-	Enabled       bool
-	HTTPS         HTTPSConfig
-	Proxies       []service.ProxyRule
-	Rewrites      []service.RewriteRule
-	Statics       map[string]string
-	DefaultAction string
-	ACL           []ACLRule
-	Limits        []LimitRule
+	Forward              *ForwardConfig
+	ForwardDefaultAction string
+	AffinityRules        []AffinityRule
+	Affinity             AffinityConfig
+	Monitor              MonitorConfig
+	ID                   string
+	Name                 string
+	Domains              []string
+	Enabled              bool
+	HTTPS                HTTPSConfig
+	Proxies              []service.ProxyRule
+	Rewrites             []service.RewriteRule
+	Statics              map[string]string
+	DefaultAction        string
+	ACL                  []ACLRule
+	Limits               []LimitRule
 }
 type HTTPSConfig struct {
 	Mode        string // adaptive (default), off, upload (legacy), auto (legacy ACME)
@@ -84,18 +86,13 @@ type HTTPSConfig struct {
 	Certificate string // Public PEM
 	SealedKey   string // AES-GCM encrypted private PEM; never returned by management API.
 }
-type MatchCondition struct {
-	AdditionalValues []string
-	Source           string // path, ip, ua, method, header, cookie, session, host
-	Name             string // Required for header/cookie; optional Session cookie/header name.
-	Operator         string // equals, prefix, contains, regex, cidr, exists
-	Value            string
-}
+type MatchCondition = service.ProxyCondition
 type GroupDimension struct {
 	Source string
 	Name   string
 }
 type LimitRule struct {
+	Direction     string
 	ID            string
 	Name          string
 	Enabled       bool
@@ -141,18 +138,21 @@ type Event struct {
 	Version int64
 }
 type State struct {
-	Forward       ForwardConfig
-	AlertChannels map[string]AlertChannel
-	APIKeys       map[string]APIKey
-	Format        int
-	Revision      int64
-	Certificates  map[string]CertificateRecord
-	ACME          *ACMESettings
-	Hosts         map[string]HostRecord
-	Trash         map[string]DeletedHost
-	Events        []Event
+	Streams         map[string]Layer4Record
+	Forward         ForwardConfig // legacy, retired atomically on migration
+	ForwardMigrated bool
+	AlertChannels   map[string]AlertChannel
+	APIKeys         map[string]APIKey
+	Format          int
+	Revision        int64
+	Certificates    map[string]CertificateRecord
+	ACME            *ACMESettings
+	Hosts           map[string]HostRecord
+	Trash           map[string]DeletedHost
+	Events          []Event
 }
 type NodeStatus struct {
+	Transports      []Layer4Status
 	ID              string
 	AffinityURL     string
 	AffinityReady   bool
@@ -216,6 +216,11 @@ func validateHost(host Host) error {
 		}
 		seen[domain] = true
 	}
+	if host.Forward != nil {
+		if err := validateHostForward(host); err != nil {
+			return err
+		}
+	}
 	if len(host.Proxies)+len(host.Rewrites)+len(host.Statics) > 1000 || len(host.Limits) > 100 || len(host.ACL) > 100 {
 		return fmt.Errorf("too many rules")
 	}
@@ -238,8 +243,11 @@ func validateHost(host Host) error {
 			}
 		}
 	}
-	_, err := service.PrepareHostPolicy(service.HostPolicy{Proxies: host.Proxies, Rewrites: host.Rewrites, Statics: host.Statics})
+	_, err := service.PrepareHostPolicy(service.HostPolicy{CompileProxyMatch: compileProxyMatch, Proxies: host.Proxies, Rewrites: host.Rewrites, Statics: host.Statics})
 	if err != nil {
+		return err
+	}
+	if err := validateDefault(host.ForwardDefaultAction); err != nil {
 		return err
 	}
 	if err := validateDefault(host.DefaultAction); err != nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/api-go/encoding"
 	"github.com/api-go/safe"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -258,7 +259,7 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		m.handleMonitor(w, r, func(id string) bool { return id != "" && keyAllows(key, "read", id) })
 		return
-	case "forward", "keys", "keys/create", "keys/update", "keys/revoke", "keys/copy", "certificates", "acme", "certificates/save", "certificates/delete", "certificates/issue",
+	case "layer4", "forward", "keys", "keys/create", "keys/update", "keys/revoke", "keys/copy", "certificates", "acme", "certificates/save", "certificates/delete", "certificates/issue",
 		"events", "services", "settings", "export", "registry", "alerts", "alerts/save", "alerts/delete", "alerts/test",
 		"check-host", "upstream-test", "monitor-test", "certificate":
 		http.Error(w, "admin permission required", 403)
@@ -306,6 +307,7 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			nodes[i].Versions = versions
+			nodes[i].Transports = nil
 		}
 		writeJSON(w, 200, nodes)
 		return
@@ -335,13 +337,55 @@ func (m *Manager) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "permission denied", 403)
 		return
 	}
+	if action == "preview" {
+		m.mu.Lock()
+		previous := m.state.Hosts[input.Host.ID].Draft
+		m.mu.Unlock()
+		if !sameProxyScripts(input.Host, previous) || !sameACLScripts(input.Host.ACL, previous.ACL) || !sameForward(previous, input.Host) {
+			http.Error(w, "administrator permission required for proxy preview changes", 403)
+			return
+		}
+	}
+	// Host-scoped keys do not acquire the former admin-only proxy controls
+	// through draft edits, publishing, history or trash restoration.
+	if action != "preview" {
+		m.mu.Lock()
+		record := m.state.Hosts[input.Host.ID]
+		if action == "restore" {
+			record = m.state.Trash[input.Host.ID].Record
+		}
+		restricted := false
+		switch action {
+		case "draft":
+			restricted = !sameForward(record.Draft, input.Host)
+		case "publish":
+			current := Host{}
+			if record.Current != nil {
+				current = *record.Current
+			}
+			restricted = !sameForward(current, record.Draft)
+		case "rollback":
+			for _, v := range record.History {
+				if v.Version == input.Version && (!sameForward(record.Draft, v.Host) || record.Current == nil || !sameForward(*record.Current, v.Host)) {
+					restricted = true
+				}
+			}
+		case "restore":
+			restricted = record.Current != nil && record.Current.Forward != nil && record.Current.Forward.Enabled
+		}
+		m.mu.Unlock()
+		if restricted {
+			http.Error(w, "administrator permission required for proxy configuration", http.StatusForbidden)
+			return
+		}
+	}
 	var result any
 	switch action {
 	case "draft":
 		m.mu.Lock()
 		previous := m.state.Hosts[input.Host.ID].Draft
 		m.mu.Unlock()
-		if !sameACLScripts(input.Host.ACL, previous.ACL) || input.Host.Monitor.CheckScript != previous.Monitor.CheckScript || !slices.Equal(input.Host.Monitor.ChannelIDs, previous.Monitor.ChannelIDs) {
+		if !sameProxyScripts(input.Host, previous) || !sameACLScripts(input.Host.ACL, previous.ACL) || input.Host.Monitor.CheckScript != previous.Monitor.CheckScript || !slices.Equal(input.Host.Monitor.ChannelIDs, previous.Monitor.ChannelIDs) {
 			http.Error(w, "only administrator sessions may edit ACL/monitor scripts and alarm bindings", 403)
 			return
 		}
@@ -400,4 +444,23 @@ func (m *Manager) keyAllowsApplicationLogs(key APIKey, app deploymentApp) bool {
 		}
 	}
 	return false
+}
+
+func sameProxyScripts(a, b Host) bool {
+	scripts := func(h Host) []string {
+		var v []string
+		for i, r := range h.Proxies {
+			if r.Match != nil && r.Match.Script != "" {
+				v = append(v, fmt.Sprint(i, "/", r.Path, "/", r.To, "/", r.Match.Script))
+			}
+		}
+		return v
+	}
+	return slices.Equal(scripts(a), scripts(b))
+}
+func sameForward(a, b Host) bool {
+	if a.Forward != nil && a.Forward.Enabled && a.Forward.serviceRoutes() && (a.ForwardDefaultAction != b.ForwardDefaultAction || !reflect.DeepEqual(a.accessRules(true), b.accessRules(true)) || !reflect.DeepEqual(a.quotas(true), b.quotas(true))) {
+		return false
+	}
+	return reflect.DeepEqual(a.Forward, b.Forward) && (a.Forward == nil || !a.Forward.Enabled || (a.Enabled == b.Enabled && slices.Equal(a.Domains, b.Domains) && a.HTTPS.Mode == b.HTTPS.Mode))
 }

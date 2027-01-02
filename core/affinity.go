@@ -34,7 +34,7 @@ type affinityBalancer struct {
 func (lb *affinityBalancer) Response(app *discover.AppClient, node *discover.NodeInfo, err error, response *http.Response, elapsed time.Duration) {
 	lb.DefaultLoadBalancer.Response(app, node, err, response, elapsed)
 	if entry, ok := lb.attempts.LoadAndDelete(app); ok {
-		entry.(*Manager).recordDeploymentAttempt(app.App, elapsed, err != nil || response == nil || response.StatusCode >= 500)
+		entry.(*Manager).recordDeploymentAttempt(deploymentBaseApp(app.App), elapsed, err != nil || response == nil || response.StatusCode >= 500)
 	}
 }
 
@@ -271,9 +271,9 @@ func (lb *affinityBalancer) Next(app *discover.AppClient, nodes []*discover.Node
 	if manager, ok := request.Context().Value(deploymentRoutingKey{}).(*Manager); ok {
 		manager.deploymentTrafficMu.RLock()
 		defer manager.deploymentTrafficMu.RUnlock()
-		nodes = manager.deploymentTrafficNodes(app.App, nodes)
+		nodes = manager.deploymentTrafficNodes(deploymentBaseApp(app.App), nodes)
 		defer func() {
-			if manager.trackDeploymentSelection(app.App, selected, request) {
+			if manager.trackDeploymentSelection(deploymentBaseApp(app.App), selected, request) {
 				lb.attempts.Store(app, manager)
 			}
 		}()

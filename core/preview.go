@@ -102,7 +102,7 @@ func (m *Manager) preview(input PreviewInput, checkACL bool) (PreviewResult, err
 	}
 	wrapped := service.NewRequest(request)
 	if checkACL {
-		acl, err := compileACL(input.Host.ACL, input.Host.DefaultAction)
+		acl, err := compileACL(input.Host.accessRules(false), input.Host.DefaultAction)
 		if err != nil {
 			return result, err
 		}
@@ -112,7 +112,7 @@ func (m *Manager) preview(input PreviewInput, checkACL bool) (PreviewResult, err
 			return result, nil
 		}
 	}
-	for _, rule := range input.Host.Limits {
+	for _, rule := range input.Host.quotas(false) {
 		compiled, err := compileLimit(rule)
 		if err != nil {
 			return result, err
@@ -165,6 +165,21 @@ func (m *Manager) preview(input PreviewInput, checkACL bool) (PreviewResult, err
 			target += "/"
 		}
 		if resolved, ok := matchRule(rule.Path, target, path); ok {
+			if rule.Match != nil {
+				check, e := compileProxyMatch(*rule.Match)
+				if e != nil {
+					return result, e
+				}
+				request.URL.Path = path
+				pass, e := check(wrapped)
+				if e != nil {
+					result.Type = "denied"
+					return result, nil
+				}
+				if !pass {
+					continue
+				}
+			}
 			result.Type = "proxy"
 			if query != "" {
 				resolved += "?" + query

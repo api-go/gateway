@@ -1,5 +1,26 @@
 'use strict';
 const gatewayMessages={
+  "检测到旧版全局正向代理配置。发布启用后，原入口会同时停用。依赖旧认证回调的请求在迁移前会被拒绝。":"Publishing an enabled Host proxy retires the legacy global configuration. Requests requiring the old authentication callback are blocked until migration.",
+  "此 Host 仍使用旧代理配置。依赖旧认证回调的请求在迁移前会被拒绝。请先确认上游已接管认证，再迁入规则。":"This Host uses legacy settings. Requests requiring the old authentication callback are blocked. Move authentication to the proxy service before importing rules.",
+  "四层代理":"Layer 4", "新建规则":"New rule", "＋ 新建":"＋ New", "转发规则":"Forwarding rule", "启用转发":"Enable forwarding",
+  "GW 本地端口":"Local gateway port", "协议":"Protocol", "搜索端口、应用或目标":"Find port, service or target",
+  "允许的来源 IP 或网段":"Allowed source IPs or networks", "代理目标（服务 / 地址）":"Proxy destination (service / address)",
+  "规则仅在 env.yaml 已监听该协议和端口的节点生效。前置负载均衡做端口映射时，填写映射后的端口。":"Only gateways listening on this protocol and port in env.yaml apply the rule. Use the port received by the gateway after any load balancer mapping.",
+  "按 GW 看到的来源地址匹配。每行一个 IP 或网段，单独填写 * 允许全部来源。留空不能启用。":"Use source IPs as seen by the gateway, one address or CIDR per line. A single * allows all sources. Required to enable forwarding.",
+  "调度、会话保持与连接限制":"Scheduling, affinity and connection limits",
+  "调度策略":"Scheduling", "来源 IP":"Source IP", "轮询":"Round robin", "最少连接":"Least active",
+  "连接或会话上限":"Connection or session limit", "连接超时（秒）":"Connect timeout (s)", "空闲超时（秒）":"Idle timeout (s)",
+  "发布历史与回滚":"Release history and rollback", "暂无可回滚版本":"No prior releases", "发布前不会转发流量":"Publish the rule to start forwarding.",
+  "暂无匹配项":"No matching rules", "暂无节点监听":"No matching listeners", "有未保存的修改":"Unsaved changes", "校验通过":"Valid",
+  "当前转发":"Current destination", "网关配置变更时统一编号":"Gateway-wide configuration revision", "该协议和端口已被其他规则或草稿占用。":"Another rule or draft already uses this protocol and port.", "有未发布的草稿":"Unpublished draft",
+  "固定地址不参与实例调度。":"Fixed addresses bypass service scheduling.",
+  "相同来源 IP 优先使用同一健康实例，实例不可用时自动切换。":"Prefer the same healthy instance per source IP and switch if it becomes unavailable.",
+  "Discover 自动选择提供目标端口的实例。每条 TCP 连接或 UDP 会话固定到一个实例。":"Discover selects an instance offering the destination port. Each TCP connection or UDP session stays on that instance.",
+  "目标":"Target", "正向代理":"Forward proxy","反向代理":"Reverse proxy","正向代理规则":"Forward proxy rule",
+  "＋ 添加来源":"＋ Add source", "＋ 添加目标":"＋ Add target", "任意来源":"Any source", "任意目标":"Any target",
+  "可选，留空包含 CONNECT":"Optional, leave blank for CONNECT", "访问来源":"Request source", "访问目标":"Request target",
+  "访问来源和访问目标需同时满足。同一条件的多个值匹配其一即可。路径留空时可匹配 CONNECT。填写路径后只匹配带路径的 HTTP 请求。":"Both sides must match. Values in one condition are alternatives. Leave the path blank to include CONNECT. A path limits the rule to HTTP requests with a path.",
+  "访问来源和访问目标需同时满足。同一条件的多个值匹配其一即可。匹配路径默认 /* 保留原路径。/api/* 会去掉 /api/ 前缀，其他筛选方式保留原路径。":"Both sides must match. Values in one condition are alternatives. The default /* keeps the path. /api/* strips the /api/ prefix. Other filters keep the path.",
   "删除服务":"Delete service",
   "已删除服务":"Service deleted",
   "确认删除服务？":"Delete this service?",
@@ -729,6 +750,7 @@ Object.assign(gatewayMessages,{
   '添加范围条件':'Add scope condition','添加放行条件':'Add allow condition','低代码放行条件':'Scripted access condition'
 });
 const labelPatterns=[
+  [/^(\d+) 个节点已监听$/,'Matching gateways $1'],[/^回滚至修订 (\d+)$/,'Roll back to revision $1'],[/^当前发布修订 (\d+)$/,'Published revision $1'],
   [/^规则 (\d+)$/,'Rule $1'],[/^(\d+) 次 \/ (\d+) 秒$/,'$1 requests / $2 s'],
   [/^(\S+) 存在$/,'$1 exists'],
   [/^查看 (.*) 的调用关系$/,'View calls for $1'],[/^探测通过 (.*)$/,'Healthy $1'],

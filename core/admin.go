@@ -323,6 +323,9 @@ func (m *Manager) handleAdminAPI(writer http.ResponseWriter, request *http.Reque
 		}
 		writeJSON(writer, 200, m.Settings())
 		return
+	case "/api/layer4":
+		m.layer4API(writer, request, actor)
+		return
 	case "/api/forward":
 		m.forwardAPI(writer, request, actor)
 		return

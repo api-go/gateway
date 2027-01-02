@@ -2,14 +2,20 @@ package gateway_test
 
 import (
 	"bufio"
-	"github.com/api-go/discover"
-	gateway "github.com/api-go/gateway/core"
+	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/api-go/cast"
+	"github.com/api-go/discover"
+	"github.com/api-go/file"
+	gateway "github.com/api-go/gateway/core"
+	"github.com/api-go/service"
 )
 
 func TestExplicitForward(t *testing.T) {
@@ -131,4 +137,158 @@ func saveForward(t *testing.T, m *gateway.Manager, f gateway.ForwardConfig) gate
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+func TestRetiredAuthCallback(t *testing.T) {
+	m, _, _ := manager(t)
+	legacy := gateway.ForwardConfig{Enabled: true, Backend: "default-proxy", AuthBackends: "selected-proxy", AuthApp: "proxy-auth-app"}
+	if _, err := m.SaveForward(legacy, "test"); err == nil {
+		t.Fatal("retired authentication callback accepted")
+	}
+	// A gateway must still start with a persisted legacy callback. Forwarding
+	// stays denied until the owner explicitly migrates to a service route.
+	cfg := gateway.Config{AdminDisabled: true, DataDir: t.TempDir()}
+	data, err := cast.ToJSONBytes(gateway.State{Format: 1, Revision: 5, Forward: legacy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.WriteBytes(filepath.Join(cfg.DataDir, "state.json"), data); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := gateway.NewManager(cfg, service.NewWebServer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	for _, method := range []string{"GET", "CONNECT"} {
+		uri := "http://example.test/path"
+		if method == "CONNECT" {
+			uri = "example.test:443"
+		}
+		req := httptest.NewRequest(method, uri, nil)
+		req.TLS = &tls.ConnectionState{ServerName: "proxy.example"}
+		req.Header.Set("Proxy-Authorization", "Basic YTpi")
+		w := httptest.NewRecorder()
+		restarted.Handler().ServeHTTP(w, req)
+		if w.Code != 403 {
+			t.Fatalf("legacy callback %s yielded %d", method, w.Code)
+		}
+	}
+}
+
+func TestHostForwardMigrationAndIsolation(t *testing.T) {
+	m, _, _ := manager(t)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "CONNECT" {
+			conn, buf, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.Close()
+			io.WriteString(conn, "HTTP/1.1 200 OK\r\n\r\n")
+			io.CopyN(conn, buf, 4)
+			return
+		}
+		if r.URL.Host != "destination.test" || r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("bad forwarded request")
+		}
+		w.WriteHeader(201)
+	}))
+	defer target.Close()
+	f := saveForward(t, m, gateway.ForwardConfig{Enabled: true, Backend: target.Listener.Addr().String()})
+	h := baseHost()
+	h.HTTPS.Mode = "adaptive"
+	h.Domains = []string{"example.test", "*.sub.test"}
+	h.Forward = &f
+	check := func(name string, code int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "http://destination.test/path", nil)
+		if name != "" {
+			req.TLS = &tls.ConnectionState{ServerName: name}
+		}
+		req.Header.Set("Proxy-Authorization", "test")
+		w := httptest.NewRecorder()
+		m.Handler().ServeHTTP(w, req)
+		if w.Code != code {
+			t.Fatalf("%s: %d want %d", name, w.Code, code)
+		}
+	}
+	check("", 201)
+	rec := savePublish(t, m, h, 0)
+	check("", 403)
+	check("other.test", 403)
+	check("example.test", 201)
+	check("PRODUCT.sub.test", 201)
+	exact := baseHost()
+	exact.ID = "other"
+	exact.Domains = []string{"product.sub.test"}
+	savePublish(t, m, exact, 0)
+	check("product.sub.test", 403)
+	if _, e := m.SaveForward(f, "admin"); e == nil {
+		t.Fatal("global gate resurrected")
+	}
+	// Outer TLS SNI chooses this Host even when the target is completely different.
+	site := httptest.NewTLSServer(m.Handler())
+	defer site.Close()
+	cfg := site.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	cfg.ServerName = "example.test"
+	cfg.InsecureSkipVerify = true // isolated server certificate has only an IP SAN
+	c, e := tls.Dial("tcp", site.Listener.Addr().String(), cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(4 * time.Second))
+	io.WriteString(c, "CONNECT other.test:443 HTTP/1.1\r\nHost: other.test:443\r\n\r\nping")
+	br := bufio.NewReader(c)
+	res, err := http.ReadResponse(br, nil)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatal("CONNECT", res, err)
+	}
+	b := make([]byte, 4)
+	if _, err := io.ReadFull(br, b); err != nil || string(b) != "ping" {
+		t.Fatal(err)
+	}
+	c.Close()
+	h.Forward.DisableHTTP = true
+	rec = savePublish(t, m, h, rec.Revision)
+	check("example.test", 403)
+	rec, err = m.Rollback(h.ID, 1, rec.Revision, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("example.test", 201)
+	if err = m.Delete(h.ID, rec.Revision, "test"); err != nil {
+		t.Fatal(err)
+	}
+	check("example.test", 403)
+	check("", 403)
+}
+
+func TestHostForwardValidation(t *testing.T) {
+	h := baseHost()
+	h.Forward = &gateway.ForwardConfig{Enabled: true, Backend: "proxy"}
+	if gateway.ValidateHost(h) == nil {
+		t.Fatal("no HTTPS")
+	}
+	h.HTTPS.Mode = "adaptive"
+	if e := gateway.ValidateHost(h); e != nil {
+		t.Fatal(e)
+	}
+	h.Forward.DisableHTTP = true
+	h.Forward.DisableConnect = true
+	if gateway.ValidateHost(h) == nil {
+		t.Fatal("missing method")
+	}
+	h.Forward.DisableConnect = false
+	h.Domains = []string{"*"}
+	if gateway.ValidateHost(h) == nil {
+		t.Fatal("wildcard proxy")
+	}
+	h.Domains = []string{"example.test"}
+	h.Forward.DefaultAction = "unrecognized"
+	if gateway.ValidateHost(h) == nil {
+		t.Fatal("bad ACL")
+	}
 }

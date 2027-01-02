@@ -86,10 +86,16 @@ Authorization: Bearer <Gateway API Key>
 需要「查询应用日志」权限。选定 Host 的 Key 仅允许查询这些已发布 Host 路由所指向的应用。可选 q 为搜索词，level 为 error 或 warning。field 与 value 组合执行精确字段查询，字段支持 traceid、userid、clientip、sessionid、deviceid。from 含起点、to 不含终点，范围不超过 26 小时。省略时间使用 UTC 当天。limit 最大 1000，partial 表示达到扫描边界。并发达到上限时返回 HTTP 429。应用日志正文已按日志框架规则处理，响应同时提供 JSON 文本和 ANSI 格式文本。
 
 直接运行使用 image=process、pinned=true、单个 nodes 成员及前台 command 数组。POST deployment/nodes/port {"id":"host-id","port":0} 查询空闲端口，非零值检查指定端口，不预留。
-管理员 GET /api/v1/forward 读取全局正向代理，POST 同一路径保存完整配置并热更新，revision 不匹配返回 409。示例 {"revision":0,"enabled":true,"backend":"proxy.example.org:3128","disableHTTP":false,"disableConnect":false,"defaultAction":"deny","acl":[],"limits":[]}。backend 支持 Discover 应用标识。ACL 与限流沿用 Host 规则结构，独立生效。未限制来源时所有可达客户端都能使用。
-
-Host 与正向代理的 defaultAction 支持 allow、deny，省略时允许。acl 按数组顺序执行，首条命中即决定结果，mode=observe 仅记录，enabled=false 跳过。管理 API 提交完整数组即可排序。每行 conditions 同时满足，未指定来源或目标代表任意。additionalValues 与 value 任意一个匹配即可。示例
+Host 的 forward 示例 {"enabled":true,"rules":[{"target":"proxy-service:http","match":{"conditions":[{"source":"host","operator":"equals","value":"example.org"}]}}],"defaultTarget":"proxy-service:http"}。HTTPS 入口自动识别 HTTP/1.1 及 HTTP/2 的代理请求和 TCP CONNECT。规则可设 path、disabled 及 match 的 conditions、script、timeoutMS。反向 proxies 行也可设置相同的 match。命名端口为 app:port，指定后不会回退到主地址。CONNECT 不按路径匹配。未命中且无 defaultTarget 时拒绝。
+新规则由上游处理 Proxy-Authorization 和 407 质询。旧全局迁移先读取 GET /api/v1/forward，将 revision 一并保留到 Host.forward。先完成上游认证迁移，再发布并停用旧链路。旧版独立认证回调不再执行，依赖回调的请求拒绝转发。反向规则的 path、to 以及旧的 toApp、toPath 仍可读取。两个方向新建规则默认仅显示访问目标下的路径，访问来源默认不限。
+Host 的 defaultAction 控制反向（默认 allow），forwardDefaultAction 控制正向（默认 deny）。ACL 和限流可设置 direction 为 both、reverse 或 forward。acl 按数组顺序执行，首条命中即决定结果，mode=observe 仅记录，enabled=false 跳过。管理 API 提交完整数组即可排序。每行 conditions 同时满足，未指定来源或目标代表任意。additionalValues 与 value 任意一个匹配即可。示例
 {"defaultAction":"deny","acl":[{"id":"office","enabled":true,"action":"allow","conditions":[{"source":"ip","operator":"cidr","value":"192.0.2.0/24"},{"source":"method","operator":"equals","value":"GET","additionalValues":["HEAD"]}]}]}
 迁移产生的 deny 行可能有 except 数组。编辑或重排请保留，命中例外只跳过该行。
 
 服务部署的 callers 可指定保留调用方 gateway-ingress，授权级别为正整数。发布成功后由网关通过 Discover 热更新该目标的 HTTP 调用令牌。此标识不得作为部署应用标识。授权仅用于 Discover 服务调用，不会添加到固定 URL 回源。
+
+四层代理（仅管理员）
+GET /api/v1/layer4 返回 rules 和 nodes。规则键为协议/端口，如 tcp/1080，nodes 按 Gateway 节点标识列出实际本地监听及计数。未声明的端口不会自动创建。前置设备映射时使用映射后的本地端口。来源匹配网关看到的 TCP 或 UDP 对端。allow 可单独填写 ["*"]，保存后返回 ["0.0.0.0/0","::/0"]。空数组禁止启用。
+POST /api/v1/layer4 提交 {"key":"tcp/1080","action":"draft","revision":0,"rule":{"enabled":true,"target":"example:socks5","algorithm":"roundRobin","affinity":"off","allow":["127.0.0.1/32","::1/128"],"limit":1024,"dialSeconds":5,"idleSeconds":300}}。target 支持应用、应用:端口名、tcp://host:port、udp://[IPv6]:port。调度可选 leastActive，affinity=sourceIP 使用来源 IP 保持。preview 只校验，draft 保存草稿，publish 发布已保存草稿，rollback 另传 version，delete 要求当前版本已停用。每次使用最新 revision，冲突为 409。
+编辑协议或本地端口时，preview 和 draft 保留原 key，另传 draftKey。例如 {"action":"draft","key":"tcp/8443","draftKey":"udp/5353","revision":12,"rule":{"target":"orders:dns","allow":["*"],"enabled":true}}。草稿预留新键，原入口继续按已发布规则执行。省略 draftKey 或填原值表示不更换。publish 按原 key 和草稿 revision 提交，成功后改用新 key。rollback 连同历史监听标识一起恢复，冲突不覆盖。revision 和 version 使用网关统一的配置修订号，前者跟随该规则保存，后者记录该规则上次发布或回滚所在的修订。发布不创建本机监听。
+原始 TCP 监听可用 :443,tcp|:80,tcp，TLS 由后端终止。Discover 的 SOCKS5 UDP 能力或固定目标 socks5://host:port 自动启用 UDP ASSOCIATE。客户端须能访问网关返回的临时 UDP 端口。

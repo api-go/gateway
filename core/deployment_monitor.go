@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/api-go/cast"
+	"github.com/api-go/discover"
 	"github.com/api-go/gateway/core/internal/health"
 )
 
@@ -28,7 +29,8 @@ func deploymentHostServices(host *Host) map[string]bool {
 		if strings.Contains(target, "://") {
 			continue
 		}
-		if name, _, _ := strings.Cut(target, "/"); deploymentNameValid(name) {
+		target, _, _ = strings.Cut(target, "/")
+		if name, _, ok := discover.ParseTarget(target); ok {
 			services[name] = true
 		}
 	}

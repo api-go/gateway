@@ -671,3 +671,25 @@ GOWORK=off 下执行 go test -v ./... 与 go test -bench=. ./... 通过。使用
     BenchmarkACLScope/script-16           	  771962	      1374 ns/op	    3038 B/op	      44 allocs/op
     BenchmarkACL/none-16                  	1000000000	         0.3794 ns/op	       0 B/op	       0 allocs/op
     BenchmarkACL/conditions-16            	63204606	        18.79 ns/op	      16 B/op	       1 allocs/op
+
+## v1.5.49（2027-01-02）
+
+- 开发时关闭 Go 工作区，以独立 modfile 显式替换 Discover 和 Service。发布验证使用 Discover v1.5.32 和 Service v1.5.69，模块校验、`go test -v ./...`、`go test -bench=. ./...`、`go test -race -count=1 ./...` 和 `go vet ./...` 通过。导出工具不可用，使用 `go doc -all ./core` 与源码交叉核对。
+- 11 项基准中，`ACLScope/directory` 19.58 ns/op，`ACL/conditions` 43.24 ns/op，`PublishedHostQuota` 5957 ns/op。
+- 在隔离 Redis 上以测试覆盖文件仅替换固定的测试 Redis 地址，运行 29 项 Redis 及进程集成测试。另启用会话保持压力测试和 `GODEBUG=http2xconnect=1`，覆盖万级会话、独立进程网关、分片调度、HTTP/2 正向代理与两种 WebSocket 回源。需要外部整套故障注入环境的 `TestClusterReliability` 未启用。
+- `TestLayer4EditCluster`、`TestLayer4EditLegacyPortHistory` 覆盖双节点预留与冲突、TCP 转 IPv6 UDP、旧连接排空、修订保护、端口变更、历史键恢复和旧格式回滚。`TestLayer4Admin` 验证浏览器使用的字段及发布后查询。
+- `TestProxyLegacyPathRoundTrip` 覆盖旧格式发布、重新加载、预览与真实代理，检查路径后缀、正则捕获和查询串。`TestRetiredAuthCallback` 验证旧认证回调配置的隔离。
+
+
+- `TestLayer4SourceWildcardAndLocalBindings` 验证星号展开、空来源和混用拒绝、双栈 TCP/UDP、未监听端口发布后绑定不变。
+- `node tests/proxy-rules-browser.cjs` 通过 Playwright 拦截管理请求，验证访问来源默认无条件、访问目标只含路径、旧格式回读与主动更换目标、可信头重置、ACL 隔离、四层编辑、草稿重载、预览发布和回滚、窄屏及明暗主题。设置 `GATEWAY_UI_URL` 指向本机管理站，使用 `GATEWAY_UI_SOURCE` 可加载工作区静态资源。
+
+TestLayer4DualStack、TestLayer4Admin 和 TestLayer4ClusterDiscovery 覆盖双栈、会话保持、拒绝、回滚、管理接口、独立 Redis 及命名端口。集群测试需要 redis-server，使用随机本地端口。
+
+TestLayer4SharedPortAndExpiry 使用同一数字端口同时监听 TCP、UDP，核对独立目标、连接上限、计数、空闲回收及回收后重新接入。
+
+集成用例包括 TestHostForwardMigrationAndIsolation、TestHostForwardValidation、TestLayer4WebPassthrough 和 TestLayer4SocksAssociation。隔离监听验证 TLS 透传、HTTP 混合回退、跨地址族的认证和匿名 UDP 关联、拒绝其他来源与控制连接关闭回收。80/443 规则校验与实际字节传输分开测试。
+
+`TestForwardRouteCredentialRelay`、`TestHostRouteAccessScope`、`TestLayer4SimplifiedTargets`、`TestHostNamedServiceRoutes` 验证凭据和多质询传递、方向隔离、脚本错误、会话保持、双栈服务端先发数据和两种 Host 代理的命名端口。
+
+`TestForwardH2Streams` 使用真实 Service TLS 监听。在一个 HTTP/2 连接中验证 407 多质询、重复认证、目标端口 ACL、IPv6 CONNECT、双向传输、半关闭、重置单个流、普通 HTTP 目标与反向请求复用。

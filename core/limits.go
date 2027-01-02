@@ -22,6 +22,9 @@ type compiledLimit struct {
 }
 
 func compileLimit(rule LimitRule) (*compiledLimit, error) {
+	if !validDirection(rule.Direction) {
+		return nil, fmt.Errorf("invalid rate limit direction")
+	}
 	if rule.ID == "" || len(rule.ID) > 80 || rule.PeriodSeconds < 1 || rule.PeriodSeconds > 86400 || rule.Requests < 1 || rule.Requests > 1000000000 {
 		return nil, fmt.Errorf("limit requires ID, 1–86400 seconds and a positive request budget")
 	}

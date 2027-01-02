@@ -15,15 +15,44 @@ type ServiceStatus struct {
 func (m *Manager) Services() []ServiceStatus {
 	m.mu.Lock()
 	names := map[string]bool{}
-	if f := m.state.Forward; f.Enabled && deploymentNameValid(f.Backend) {
-		names[f.Backend] = true
+	add := func(target string) {
+		if app, _, ok := discover.ParseTarget(target); ok {
+			names[app] = true
+			names[target] = true
+		}
 	}
+	for _, r := range m.state.Streams {
+		if r.Current != nil && r.Current.Enabled {
+			if r.Current.Target != "" {
+				add(r.Current.Target)
+			} else {
+				target := r.Current.App
+				if r.Current.Port != "" {
+					target += ":" + r.Current.Port
+				}
+				add(target)
+			}
+		}
+	}
+	addForward := func(f *ForwardConfig) {
+		if f == nil || !f.Enabled {
+			return
+		}
+		add(f.Backend)
+		add(f.DefaultTarget)
+		for _, r := range f.Rules {
+			add(r.Target)
+		}
+
+	}
+	addForward(&m.state.Forward)
 	for _, record := range m.state.Hosts {
 		hosts := []Host{record.Draft}
 		if record.Current != nil {
 			hosts = append(hosts, *record.Current)
 		}
 		for _, host := range hosts {
+			addForward(host.Forward)
 			for _, rule := range host.Proxies {
 				name := rule.ToApp
 				if rule.To != "" && !strings.Contains(rule.To, "://") {

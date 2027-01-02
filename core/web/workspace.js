@@ -22,7 +22,7 @@ hostList.addEventListener('load',({detail})=>{
 });
 
 const gatewayIcons={
-  hosts:'globe2',forward:'arrow-left-right',deployment:'diagram-3',nodes:'hdd-network',monitor:'activity',
+  hosts:'globe2',layer4:'arrow-left-right',deployment:'diagram-3',nodes:'hdd-network',monitor:'activity',
   certificates:'shield-check',logs:'terminal',events:'clock-history',keys:'key',settings:'gear'
 };
 const topNavigation=document.getElementById('topNav');
@@ -193,4 +193,4 @@ function panelWorkspace(id,labels,groups){
 panelWorkspace('monitor',['Host','服务实例','应用请求','报警通道'],[[0],[1],[2],[3]]);
 panelWorkspace('keys',['API Key','接入指引'],[[0],[1]]);
 panelWorkspace('certificates',['证书库','自动签发'],[[0],[1]]);
-panelWorkspace('settings',['节点','运行设置','管理员密码'],[[0],[1],[2]]);
+panelWorkspace('settings',['Gateway 集群','运行设置','管理员密码'],[[0],[1],[2]]);

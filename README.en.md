@@ -1,4 +1,4 @@
-# Gateway v1.5.48
+# Gateway v1.5.49
 
 Built with Discover v1.5.31. Supports Docker and supervised foreground processes.
 
@@ -53,7 +53,7 @@ Upgrade all cluster writers before using trash; older binaries do not preserve t
 
 Set `HealthHostID: gateway-probe` in `gateway.yaml` to serve local `GET /healthz` on the published, enabled Host with ID `gateway-probe`. Requests use that Host's domains and pass through its ACL and rate limits before receiving `200 OK`. Use an exact `/healthz` ACL scope to configure access. An empty ID disables the local endpoint. Other Hosts route `/healthz` according to their own rules. Gateway ingress returns `404` for `/_discover/health`.
 
-Hosts and the global forward proxy each have a DefaultAction (allow if absent). The first matching enabled enforce row wins. Observe rows record matches and continue. Drag or move rows to reorder. New rows suggest the opposite of the default. Publish Host drafts or save the forward proxy separately.
+Reverse and forward policies on a Host each have a DefaultAction (allow if absent). The first matching enabled enforce row wins. Observe rows record matches and continue. Drag or move rows to reorder. New rows suggest the opposite of the default. Publish both policies with the Host draft.
 
 ```yaml
 DefaultAction: deny
@@ -312,7 +312,17 @@ Published grants are delivered to compatible Service instances over private Unix
 
 Pin a single process replica to a verified SSH host. Use a foreground command such as ./server or an executable script with a shebang. Gateway manages local processes. Remote Linux hosts require user systemd with lingering enabled for the docker deployment account, an executable home filesystem, tar, flock and Python 3 for port checks. The registry must be reachable from the host. Runtime data lives in ~/.gateway-process/<app>/work. A failed health check triggers restoration of the previous revision. Fixed ports may briefly interrupt service.
 
-Global forward proxying is off by default. Administrators can GET or POST /api/v1/forward. When enabled it handles absolute HTTP requests and CONNECT before Host rules, with separate optional ACLs and limits. Origin-form requests still use Host rules. Previous per-host settings are not migrated. Use port and proxy ACL conditions to restrict destination ports and distinguish http, connect and reverse. Select an upstream via Discover or supply a trusted host:port. The upstream proxy connection uses plain HTTP. The launchd example binds public listeners to all IPv4 interfaces including management (restrict admin access with a firewall). Each tunnel stays on the selected instance. ACL and rate limits apply before forwarding. Gateway does not decrypt tunnels.
+### Per-Host forward proxy
+
+Both proxy editors start with an empty Request source section. Request target includes only the path by default. The reverse default is `/*` and the forward default is empty. Existing `path` and `to` fields are supported, and split `toApp` and `toPath` fields are preserved until the destination changes. Proxy destination identifies the receiving service or address. Reverse path mapping preserves suffix and capture handling. Other path filters only select requests. Leave the forward path empty to include CONNECT.
+An HTTPS listener accepts HTTP/1.1 and HTTP/2 proxy requests. A single HTTP/2 connection can carry reverse requests, plain HTTP destinations and multiple independently authorized CONNECT streams. CONNECT carries TCP only. CONNECT-UDP is unsupported.
+
+
+Publish rules and an optional default proxy on an HTTPS Host. TLS SNI selects the Host. Absolute HTTP requests and CONNECT are recognized automatically. Both reverse and forward rules accept source and target conditions and an optional compiled JavaScript predicate. CONNECT does not expose a URL path. An unmatched forward request without a default target is denied. Place a reverse catch-all `/*` last.
+
+Set `Host.Forward` using `ForwardConfig.Rules` (`[]ForwardRule`) and `DefaultTarget`. Rules support `Path`, `Target`, `Match` and `Disabled`. Both `service.ProxyRule.Match` and `ForwardRule.Match` accept `Conditions`, `Script` and `TimeoutMS`. Gateway removes client-supplied forwarding context. Legacy authentication callbacks no longer run. Requests relying on one return 403 until migrated.
+
+Host ACL and rate rules can cover both directions or only one. Forward access defaults to deny. A service such as `orders:http` or a fixed HTTP(S) proxy handles credentials and returns 407 challenges. Protect inter-host credentials with HTTPS or a grant-protected Discover stream. Use the migration action after moving authentication to the upstream service and upgrading the cluster. Publishing the first enabled Host proxy retires the legacy global proxy.
 
 ## v1.5.47
 
@@ -321,3 +331,17 @@ Uses log v1.5.26 with a shared queue and ordered writes per file. Local foregrou
 ## v1.5.48
 
 Uses Service v1.5.68 with log and the separate log/collector module at v1.5.27. Existing collection settings remain valid.
+
+## Layer 4 forwarding (v1.5.49)
+
+Use Service v1.5.69 and Discover v1.5.32. Declare only local sockets in `service.Listen`, for example `:80|:443,https|:1080,tcp|:5353,udp`. Manage rules in Layer 4. One cluster rule applies to every declared listener matching its protocol and port, regardless of IP. Use the local port after any load balancer mapping. Missing listeners are skipped. Publishing never opens a socket. Preview counts matching gateways. Inspect local bindings and counters with `GET /api/v1/layer4`. Upgrade all cluster members before publishing.
+
+Use `Manager.ChangeLayer4(Layer4Change, actor)` to write a `Layer4Rule`. `POST /api/v1/layer4` supports `preview`, `draft`, `publish`, `rollback` and `delete`. GET returns `Layer4Record` entries keyed by binding and `Layer4Status` entries grouped by node.
+
+To change a protocol or port, keep the original `key` and send `draftKey` with the preview or draft. A saved draft reserves the new binding without moving live traffic. Publish against the original key and latest `revision`, then use the new key. Rollback restores `Layer4Version.Key` with its rule. Conflicts with another rule or its draft return 409. The revision sequence is shared across gateway configuration. Draft saves advance `revision`, while publish and rollback also set `version`. Other configuration changes can leave gaps in the release history.
+
+Select a fixed endpoint or a Discover app with an optional named port. An absent named port excludes that instance. Scheduling supports round robin and least active connections. A failed TCP dial can try another candidate before data is sent. UDP has no application-level health check. New rules start disabled. The UI suggests `*` to allow all IPv4 and IPv6 sources. Store it alone or enter specific IPs and CIDRs. An empty source list blocks activation. The gateway matches the peer address it sees after any source NAT. Defaults are 1024 sessions per node and rule, 5 seconds to connect and 300 seconds TCP or 60 seconds UDP idle time. UDP preserves datagram boundaries and routes by source endpoint. Target changes drain established flows. ACL changes affect new TCP sessions and subsequent UDP packets. History retains 20 published versions.
+
+For raw HTTP and TLS, set `service.Listen` to `:443,tcp|:80,tcp` and publish `tcp/443` and `tcp/80`. The backend terminates TLS. Each TCP socket has one owner. The management listener stays independent.
+
+Use one target, such as `orders`, `orders:rpc`, `tcp://192.0.2.1:80` or `udp://[2001:db8::1]:53`. Optional source IP affinity uses a stable endpoint ranking. Discover SOCKS5 UDP capabilities enable UDP associations on the chosen TCP instance. Use `socks5://host:port` for a fixed SOCKS5 endpoint. Standard TCP remains transparent to server-first protocols. Clients need access to the returned temporary UDP port. No fixed UDP 1080 listener is required.

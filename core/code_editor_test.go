@@ -31,12 +31,17 @@ func TestAdminRuleControls(t *testing.T) {
 	w := httptest.NewRecorder()
 	m.AdminHandler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	html := w.Body.String()
-	for _, id := range []string{"hostDefault", "aclRows", "monitorHeaders", "monitorCheckScript", "limitsTab", "forwardPage", "fpDefault", "fpACL", "fpLimits", "ruleSaveHint", "ruleFields"} {
+	for _, id := range []string{"hostDefault", "aclRows", "monitorHeaders", "monitorCheckScript", "limitsTab", "forwardPage", "hostForwardDefault", "fpDefaultTarget", "fpRows", "fpAdd", "l4Protocol", "l4Listen", "l4Allow", "l4Target", "l4Options", "l4Affinity", "ruleSaveHint", "ruleFields"} {
 		if strings.Count(html, `id="`+id+`"`) != 1 {
 			t.Errorf("missing or duplicate admin control %s", id)
 		}
 	}
-	for _, pair := range [][2]string{{"hostDefault", "aclRows"}, {"fpDefault", "fpACL"}} {
+	for _, id := range []string{"fpACL", "fpLimits", "fpAuthApp", "fpAuthBackends", "l4Socks", "l4Nodes", "l4Type", "l4Port"} {
+		if strings.Contains(html, `id="`+id+`"`) {
+			t.Errorf("obsolete control %s", id)
+		}
+	}
+	for _, pair := range [][2]string{{"hostDefault", "aclRows"}, {"hostForwardDefault", "aclRows"}} {
 		if strings.Index(html, `id="`+pair[0]+`"`) > strings.Index(html, `id="`+pair[1]+`"`) {
 			t.Error("fallback must appear before rules", pair)
 		}
