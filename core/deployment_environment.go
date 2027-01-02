@@ -62,6 +62,9 @@ func (m *Manager) deploymentRegistryURL(app deploymentApp) (string, error) {
 
 func (m *Manager) deploymentEnvironment(app deploymentApp, sealed []byte) (*safe.SafeBuf, error) {
 	env := map[string]string{}
+	if active := m.active.Load(); active != nil && active.dns != nil && active.dns.settings.Resolver != "" && app.Image == "process" {
+		env["SERVICE_DNS"] = active.dns.settings.Resolver
+	}
 	if app.Service != "" {
 		env["DISCOVER_APP"] = app.Service
 		env["APP"] = app.Service // service.Config.App in the supported config version.

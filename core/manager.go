@@ -35,6 +35,7 @@ const healthPath = "/healthz"
 const stateCAS = `local current=redis.call('GET',KEYS[1]) or ''; if current~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2]); return 1`
 
 type activeHosts struct {
+	dns             *dnsRuntime
 	streams         map[string]*streamRule
 	forward         forwardGate
 	forwardByName   map[string]forwardGate
@@ -44,6 +45,7 @@ type activeHosts struct {
 	adminPortACL    map[string]*ACL
 }
 type Manager struct {
+	dnsLog                        dnsHistory
 	streamStats                   sync.Map
 	ingressRoots                  map[string]string
 	originPool                    *http.Transport
@@ -255,8 +257,17 @@ func NewManager(config Config, server *service.WebServer) (*Manager, error) {
 	}
 	m.acme.Store(newCertificateManager(m, m.acmeSettingsLocked()))
 	server.SetTransportHandler(m)
+	server.SetDNSHandler(m)
 	server.SetCertificateProvider(func(info *tls.ClientHelloInfo) (*tls.Certificate, error) { return m.acme.Load().getCertificate(info) })
 	server.SetProxyRequestGate(func(request *service.Request, response *service.Response) bool {
+		// HTTP/3 serves origins only. Never downgrade a QUIC tunnel to the
+		// HTTP/1 proxy backend or pass proxy credentials to a site handler.
+		if request.ProtoMajor == 3 && explicitProxyRequest(request.Request) {
+			request.Request.Header.Del("Proxy-Authorization")
+			stripForwardContext(request.Request.Header)
+			response.WriteHeader(http.StatusForbidden)
+			return true
+		}
 		if explicitProxyRequest(request.Request) {
 			defer request.Request.Header.Del("Proxy-Authorization")
 			a := m.active.Load()
@@ -442,6 +453,14 @@ func (m *Manager) applyLocked() error {
 	}
 	registry := map[string]*service.PreparedHostPolicy{}
 	active := &activeHosts{hosts: map[string]HostRecord{}, adminIPACL: map[string]*ACL{}, adminPortACL: map[string]*ACL{}}
+	if prev := m.active.Load(); prev != nil && prev.dns != nil && prev.dns.settings.Revision == m.state.DNS.Revision {
+		active.dns = prev.dns
+	} else {
+		active.dns, err = m.compileDNS(m.state.DNS)
+		if err != nil {
+			return err
+		}
+	}
 	if err = m.prepareStreams(active); err != nil {
 		return err
 	}

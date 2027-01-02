@@ -210,3 +210,8 @@ textarea[data-code][hidden]{display:none!important}
 @media(max-width:767px){#layer4Page{display:flex;flex-direction:column}#layer4Page>.l4Picker{max-height:29%;flex-shrink:0;border-bottom:1px solid var(--bs-border-color)}}
 #layer4Page #l4Enabled{display:inline-block;width:1em;height:1em;vertical-align:middle;margin:0 .35rem 0 0}
 #layer4Page article>div:first-child{position:sticky;top:-1rem;z-index:2;background:var(--bs-body-bg);padding:.65rem 0}
+
+#dnsPage{min-width:0;overflow:auto;max-width:1280px;margin-inline:auto;width:100%}
+#dnsPage label{color:var(--bs-body-color)}
+#dnsPage textarea[hidden]{display:none}
+#dnsHistory td{overflow-wrap:anywhere}

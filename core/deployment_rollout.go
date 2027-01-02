@@ -609,6 +609,7 @@ mv -T "$temp" "$dir"
 		args = append(args, "--memory", memory, "--memory-swap", memory)
 	}
 	args = append(args, "--restart", "unless-stopped")
+	args = append(args, m.dockerDNSArgs()...)
 	host, _, _ := net.SplitHostPort(node.Address)
 	args = append(args, "-e", "DEPLOYMENT_NODE_IP="+host)
 	if node.InstanceID != "" {

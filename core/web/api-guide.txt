@@ -98,4 +98,10 @@ Host 的 defaultAction 控制反向（默认 allow），forwardDefaultAction 控
 GET /api/v1/layer4 返回 rules 和 nodes。规则键为协议/端口，如 tcp/1080，nodes 按 Gateway 节点标识列出实际本地监听及计数。未声明的端口不会自动创建。前置设备映射时使用映射后的本地端口。来源匹配网关看到的 TCP 或 UDP 对端。allow 可单独填写 ["*"]，保存后返回 ["0.0.0.0/0","::/0"]。空数组禁止启用。
 POST /api/v1/layer4 提交 {"key":"tcp/1080","action":"draft","revision":0,"rule":{"enabled":true,"target":"example:socks5","algorithm":"roundRobin","affinity":"off","allow":["127.0.0.1/32","::1/128"],"limit":1024,"dialSeconds":5,"idleSeconds":300}}。target 支持应用、应用:端口名、tcp://host:port、udp://[IPv6]:port。调度可选 leastActive，affinity=sourceIP 使用来源 IP 保持。preview 只校验，draft 保存草稿，publish 发布已保存草稿，rollback 另传 version，delete 要求当前版本已停用。每次使用最新 revision，冲突为 409。
 编辑协议或本地端口时，preview 和 draft 保留原 key，另传 draftKey。例如 {"action":"draft","key":"tcp/8443","draftKey":"udp/5353","revision":12,"rule":{"target":"orders:dns","allow":["*"],"enabled":true}}。草稿预留新键，原入口继续按已发布规则执行。省略 draftKey 或填原值表示不更换。publish 按原 key 和草稿 revision 提交，成功后改用新 key。rollback 连同历史监听标识一起恢复，冲突不覆盖。revision 和 version 使用网关统一的配置修订号，前者跟随该规则保存，后者记录该规则上次发布或回滚所在的修订。发布不创建本机监听。
+新版 Service 的 :443,https 默认尝试 HTTP/3，UDP 不可用时保留 HTTPS。service.DisableHTTP3 可关闭 HTTP/3。h3 独占对应 UDP 端口，不列入四层监听。外部需同时允许 TCP 和 UDP，只有站点请求使用 HTTP/3。
 原始 TCP 监听可用 :443,tcp|:80,tcp，TLS 由后端终止。Discover 的 SOCKS5 UDP 能力或固定目标 socks5://host:port 自动启用 UDP ASSOCIATE。客户端须能访问网关返回的临时 UDP 端口。
+
+DNS（管理员）
+GET /api/v1/dns 返回 settings、listeners 和可选的本节点 events。POST /api/v1/dns 提交完整 settings 对象并保留 revision，版本冲突返回 409。发布只变更集群规则，不开启监听。
+settings 示例 {"revision":0,"policy":{"allow":["127.0.0.0/8","::1/128"],"upstreams":[],"log":false,"rules":[{"domain":"orders","sources":[],"action":"gateway","value":"","ttl":30},{"domain":"orders","action":"discover","value":"orders","ttl":5}]},"resolver":"","docker":[]}
+action 支持 records、gateway、discover、rewrite、block、forward。records 每行指定记录类型及数据。resolver 为新部署 Service 进程的 IP:端口，docker 为新容器的 DNS IP 列表。节点 service.Listen 添加 :53,dns 开启 TCP 和 UDP。

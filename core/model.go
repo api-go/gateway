@@ -138,6 +138,7 @@ type Event struct {
 	Version int64
 }
 type State struct {
+	DNS             DNSSettings
 	Streams         map[string]Layer4Record
 	Forward         ForwardConfig // legacy, retired atomically on migration
 	ForwardMigrated bool

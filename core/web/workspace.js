@@ -22,7 +22,7 @@ hostList.addEventListener('load',({detail})=>{
 });
 
 const gatewayIcons={
-  hosts:'globe2',layer4:'arrow-left-right',deployment:'diagram-3',nodes:'hdd-network',monitor:'activity',
+  hosts:'globe2',layer4:'arrow-left-right',dns:'broadcast',deployment:'diagram-3',nodes:'hdd-network',monitor:'activity',
   certificates:'shield-check',logs:'terminal',events:'clock-history',keys:'key',settings:'gear'
 };
 const topNavigation=document.getElementById('topNav');

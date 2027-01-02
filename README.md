@@ -1,4 +1,8 @@
-# Gateway v1.5.49
+# Gateway v1.5.50
+
+v1.5.50 · 集群策略管理 DNS 规则，节点显式配置监听后启用。HTTPS 默认尝试 HTTP/3。使用 DNS v1.5.0、Discover v1.5.33 和 Service v1.5.70。
+
+在新版 Service 中，`Listen: ":80,http|:443,https"` 默认尝试 HTTP/3。UDP 绑定失败时保留 HTTPS，重载时重试。可在 service 下设置 `DisableHTTP3: true`。h3 终止 UDP 443 上的 QUIC，复用证书、Host、访问控制、限流和反向路由。保持 TCP 443 供 HTTP/1.1 与 HTTP/2 回退。前置代理、负载均衡和防火墙须同时转发 UDP，跨节点应保持 QUIC 连接归属。相同监听地址与公开端口匹配时通告 Alt-Svc，有效期五分钟。该 UDP 端口不供四层规则使用。HTTP/3 仅处理站点请求，不接入正向代理、CONNECT-UDP 或 WebSocket 隧道。
 
 在服务编辑弹窗将最少实例数设为 0，最多实例数会同步归零。保存并发布、等待实例停止后，可在左下角删除服务。删除会同时清除发布记录。调用 DELETE /api/v1/deployment/apps 时传入 id 和当前 revision，遇到版本冲突请刷新。
 
@@ -637,3 +641,17 @@ service:
 - 后端看到的对端是 GW。原始监听不继承 Host 认证或 ACL。不要把免认证代理暴露到公网。SOCKS5 用户名密码协议本身不加密，建议只在受保护的链路上使用。
 
 设置中的「Gateway 集群」展示网关实例，独立「节点」管理部署主机。
+
+## 内网 DNS
+
+程序接入时，用 Manager.ServeDNS 处理查询，调用 Manager.ChangeDNS 时传入带当前 Revision 的 DNSSettings 和操作人。版本冲突返回 ErrConflict。
+
+DNS 默认关闭。在各节点的 service.Listen 中加入 `:53,dns` 同时绑定 TCP 和 UDP，也可指定地址，例如 `127.0.0.1:1053,dns|[::1]:1053,dns`。后台的 DNS 页面发布集群策略，不代替本地监听配置。只在需要的内网接口开放端口，禁止把公共递归查询开放到互联网。允许来源为空时仅接受回环，填写后按列表限制，单条规则的来源再缩小匹配范围。
+
+规则按先后顺序匹配，支持单标签、完整域名、子域通配和 *。静态记录每行一条，例如 `A 192.0.2.10`、`AAAA 2001:db8::10`、`HTTPS 1 . alpn="h3,h2"`。当前 Gateway 动作优先采用本节点 SERVICE_IP，否则复用 Discover 的局域网选址，忽略回环与未指定地址，双栈或负载均衡 VIP 可用静态记录指定。重写返回 CNAME 并继续解析，阻止解析返回 NXDOMAIN。拦截仅对经过本服务的查询有效。查询日志默认关闭，开启后本节点在内存保留最近 200 条。
+
+Discover 规则可指定应用名或应用名:端口名。域名与目标同时填 * 时，只解析注册的短名称。域名填 *.svc.example.test、目标填 * 时，以前缀作为应用名。推荐 TTL 为 5 秒。用 _http._tcp.orders 查询主端口，用 _metrics._tcp.orders 查询 orders:metrics。注册端口元数据不声明传输协议，客户端须自行选用 TCP 或 UDP。此功能不代替服务授权和调度。不要向不可信网络暴露注册地址。
+
+若客户端使用 http://orders/path 且应用端口是随机的，将 orders 解析到 GW，在 Host 中将 orders 的路径转发至 orders 应用，并配置 HTTP 入口。普通地址查询无法返回随机端口。h2c 需要客户端和入口均支持明文 HTTP/2。
+
+上游使用数字 IP 或 IP:端口，不读取网关 hosts。先发 UDP，截断后通过 TCP 重试。不得配置指回自身的上游。未匹配的单标签不会发往默认上游。未配置上游时拒绝其他外部查询。DNS 页面可选填 Docker 地址列表及 Service 进程的 IP:端口，后续部署分别注入 --dns 和 SERVICE_DNS。已有进程与系统 DNS 不变，应用仍可能优先使用本机 hosts 或自带解析器。

@@ -1,3 +1,12 @@
+## [v1.5.50] - 2027-01-02
+
+GOWORK=off 下执行 go test -v ./... 和 go test -bench=. ./...。getExports 不可用，使用 go doc -all 与导出源码核对接口。darwin/arm64 样本为 BenchmarkACLScope/directory-16 55363744 23.49 ns/op 16 B/op 1 allocs/op。
+
+启用 HTTP/3 和 Redis 集成、Redis 进程故障、会话保持集群压力测试及 HTTP/2 WebSocket。使用临时测试 overlay 将测试中的固定 Redis 地址改到独立实例。DNS 和 HTTP/3 专项通过竞态检测。外部集群故障切换套件需要独立配置，不在本轮范围。
+
+TestDNSAdmin、TestDNSCluster、TestDNSDiscovery 覆盖权限、版本冲突、部署选项、双节点发布、双栈 DNS、动态 SRV 端口、短名称和 h2c。需要本机 redis-server。设置 GATEWAY_DNS_TIMINGS=1 并使用 go test -v -count=1 -run TestDNSDiscovery ./core 获取本机微秒采样。
+启用支持 h3 的 Service 后执行 `GATEWAY_HTTP3_INTEGRATION=1 go test -count=1 -race -run "^TestHTTP3" ./core`，验证仅配置 https 时默认开启 HTTP/3、IPv4、IPv6、反向代理、访问控制、内部路径隔离、证书热更新、代理凭据与上游 Alt-Svc 隔离。
+
 ## v1.5.48（2026-12-31）
 
 - GOWORK=off 下使用正式依赖，go mod verify、go test -count=1 -v ./... 和 go test -bench=. ./... 通过。核心、健康检查与可靠性测试通过，11 项基准测试中 BenchmarkNewGatewayApp 为 23.34 ns/op。

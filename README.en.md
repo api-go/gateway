@@ -1,4 +1,8 @@
-# Gateway v1.5.49
+# Gateway v1.5.50
+
+v1.5.50 · DNS rules are cluster-wide and require a listener on each participating node. HTTPS attempts HTTP/3 by default. Uses DNS v1.5.0, Discover v1.5.33 and Service v1.5.70.
+
+With the updated Service, `Listen: ":80,http|:443,https"` attempts HTTP/3 by default. HTTPS survives UDP bind failures and retries on reload. Set `DisableHTTP3: true` under service to disable it. UDP 443 terminates QUIC using the same certificates, Host rules, ACLs, limits and reverse routes. Keep TCP 443 for fallback. Forward UDP at the firewall and load balancer and keep each QUIC connection on its owning node. Matching public and listener ports on the same binding advertise Alt-Svc for five minutes. The UDP binding is unavailable to raw forwarding. HTTP/3 serves origin requests only, excluding forward proxy, CONNECT-UDP and WebSocket tunnels.
 
 Built with Discover v1.5.31. Supports Docker and supervised foreground processes.
 
@@ -345,3 +349,11 @@ Select a fixed endpoint or a Discover app with an optional named port. An absent
 For raw HTTP and TLS, set `service.Listen` to `:443,tcp|:80,tcp` and publish `tcp/443` and `tcp/80`. The backend terminates TLS. Each TCP socket has one owner. The management listener stays independent.
 
 Use one target, such as `orders`, `orders:rpc`, `tcp://192.0.2.1:80` or `udp://[2001:db8::1]:53`. Optional source IP affinity uses a stable endpoint ranking. Discover SOCKS5 UDP capabilities enable UDP associations on the chosen TCP instance. Use `socks5://host:port` for a fixed SOCKS5 endpoint. Standard TCP remains transparent to server-first protocols. Clients need access to the returned temporary UDP port. No fixed UDP 1080 listener is required.
+
+## Internal DNS
+
+Manager.ServeDNS handles queries. Pass DNSSettings with the current Revision and the actor to Manager.ChangeDNS. Stale revisions return ErrConflict.
+
+DNS is off by default. Add `:53,dns` to service.Listen on selected nodes for TCP and UDP. Publish ordered cluster policies on the DNS page. Empty access lists allow only loopback. Restrict recursive queries and service addresses to trusted clients.
+
+Rules support static records, the node address (SERVICE_IP or Discover LAN selection), CNAME rewrites, NXDOMAIN blocking, conditional forwarding and Discover. Use numeric upstreams and avoid forwarding loops. Queries try UDP then TCP on truncation. Logging is optional and keeps 200 local entries. With Discover, * as both domain and target resolves registered single labels. Query _http._tcp.orders for the primary SRV port or _metrics._tcp.orders for orders:metrics. Map short names to a gateway Host for ordinary HTTP clients when backend ports vary. Docker DNS addresses and the Service process resolver are opt-in at the next rollout. Hosts entries and application-specific resolvers can take precedence.
