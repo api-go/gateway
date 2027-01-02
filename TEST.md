@@ -1,5 +1,14 @@
 ## [v1.5.50] - 2027-01-02
 
+## v1.5.51
+
+GOWORK=off · go test -v ./... · go test -bench=. ./... -benchtime=100ms · PASS
+
+BenchmarkACLScope/directory-16 · 13.51 ns/op
+
+API review via go doc -all and exported declarations (getExports unavailable).
+
+
 GOWORK=off 下执行 go test -v ./... 和 go test -bench=. ./...。getExports 不可用，使用 go doc -all 与导出源码核对接口。darwin/arm64 样本为 BenchmarkACLScope/directory-16 55363744 23.49 ns/op 16 B/op 1 allocs/op。
 
 启用 HTTP/3 和 Redis 集成、Redis 进程故障、会话保持集群压力测试及 HTTP/2 WebSocket。使用临时测试 overlay 将测试中的固定 Redis 地址改到独立实例。DNS 和 HTTP/3 专项通过竞态检测。外部集群故障切换套件需要独立配置，不在本轮范围。

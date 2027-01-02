@@ -3,29 +3,29 @@ module github.com/api-go/gateway
 go 1.25.0
 
 require (
-	github.com/api-go/api v1.5.25
+	github.com/api-go/api v1.5.26
 	github.com/api-go/cast v1.5.9
-	github.com/api-go/config v1.5.10
-	github.com/api-go/crypto v1.5.11
-	github.com/api-go/discover v1.5.33
+	github.com/api-go/config v1.5.11
+	github.com/api-go/crypto v1.5.12
+	github.com/api-go/discover v1.5.34
 	github.com/api-go/encoding v1.5.9
-	github.com/api-go/file v1.5.11
-	github.com/api-go/http v1.5.21
-	github.com/api-go/js v1.5.21
-	github.com/api-go/log v1.5.27
+	github.com/api-go/file v1.5.12
+	github.com/api-go/http v1.5.22
+	github.com/api-go/js v1.5.22
+	github.com/api-go/log v1.5.28
 	github.com/api-go/rand v1.5.5
-	github.com/api-go/redis v1.5.27
-	github.com/api-go/safe v1.5.6
-	github.com/api-go/service v1.5.70
+	github.com/api-go/redis v1.5.28
+	github.com/api-go/safe v1.5.7
+	github.com/api-go/service v1.5.71
 	github.com/api-go/shell v1.5.10
-	github.com/api-go/starter v1.5.19
-	github.com/api-go/task v1.5.19
+	github.com/api-go/starter v1.5.20
+	github.com/api-go/task v1.5.20
 	github.com/api-go/timer v1.5.2
 	github.com/gomodule/redigo v1.9.3
 	github.com/gorilla/websocket v1.5.3
 	github.com/quic-go/quic-go v0.61.0
-	golang.org/x/crypto v0.54.0
-	golang.org/x/net v0.57.0
+	golang.org/x/crypto v0.55.0
+	golang.org/x/net v0.58.0
 	golang.org/x/sys v0.47.0
 	golang.org/x/term v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -35,11 +35,11 @@ require github.com/miekg/dns v1.1.73
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.14.5 // indirect
-	github.com/api-go/dns v1.5.0
+	github.com/api-go/dns v1.5.1
 	github.com/api-go/id v1.5.10 // indirect
 	github.com/api-go/jsmod v1.5.6 // indirect
-	github.com/api-go/log/collector v1.5.27
-	github.com/api-go/watch v1.5.12 // indirect
+	github.com/api-go/log/collector v1.5.28
+	github.com/api-go/watch v1.5.13 // indirect
 	github.com/bits-and-blooms/bitset v1.24.2 // indirect
 	github.com/blevesearch/bleve/v2 v2.6.0 // indirect
 	github.com/blevesearch/bleve_index_api v1.3.11 // indirect
@@ -76,6 +76,6 @@ require (
 	github.com/tdewolff/minify/v2 v2.24.17 // indirect
 	github.com/tdewolff/parse/v2 v2.8.16 // indirect
 	go.etcd.io/bbolt v1.4.0 // indirect
-	golang.org/x/text v0.40.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 	google.golang.org/protobuf v1.36.6 // indirect
 )

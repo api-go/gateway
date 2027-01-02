@@ -1,4 +1,9 @@
-# Gateway v1.5.50
+# Gateway v1.5.51
+
+## v1.5.51
+
+最低要求 Go 1.25.0。golang.org/x/crypto v0.55.0, golang.org/x/net v0.58.0, golang.org/x/sys v0.47.0, golang.org/x/text v0.41.0.
+
 
 v1.5.50 · 集群策略管理 DNS 规则，节点显式配置监听后启用。HTTPS 默认尝试 HTTP/3。使用 DNS v1.5.0、Discover v1.5.33 和 Service v1.5.70。
 

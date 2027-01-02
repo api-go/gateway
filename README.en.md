@@ -1,4 +1,9 @@
-# Gateway v1.5.50
+# Gateway v1.5.51
+
+## v1.5.51
+
+Requires Go 1.25.0 or newer. golang.org/x/crypto v0.55.0, golang.org/x/net v0.58.0, golang.org/x/sys v0.47.0, golang.org/x/text v0.41.0.
+
 
 v1.5.50 · DNS rules are cluster-wide and require a listener on each participating node. HTTPS attempts HTTP/3 by default. Uses DNS v1.5.0, Discover v1.5.33 and Service v1.5.70.
 
